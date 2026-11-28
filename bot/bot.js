@@ -795,14 +795,16 @@ app.get('/js/admin-dashboard.js', (req, res, next) => {
     });
 });
 
-// Автомобильный фон админ-панели хранится в корневом img/, а не в STATIC_DIR (public).
-// Отдаём только этот публичный ресурс, не открывая весь каталог исходников.
-app.get('/img/car-watermark.webp', (req, res, next) => {
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, '..', 'img', 'car-watermark.webp'), err => {
-        if (err && !res.headersSent) next(err);
+// Фоновые изображения админ-панели хранятся в корневом img/, а не в STATIC_DIR (public).
+// Отдаём только явно разрешённые изображения, не открывая весь каталог исходников.
+for (const backgroundAsset of ['car-watermark.webp', 'avtopromoil-admin-background.webp', 'avtopromoil-mobile-background.webp']) {
+    app.get('/img/' + backgroundAsset, (req, res, next) => {
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.sendFile(path.join(__dirname, '..', 'img', backgroundAsset), err => {
+            if (err && !res.headersSent) next(err);
+        });
     });
-});
+}
 
 // Статика
 if (fs.existsSync(STATIC_DIR)) {
