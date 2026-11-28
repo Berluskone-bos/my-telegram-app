@@ -48,3 +48,13 @@ test('ресурсы каталога обновляют версии кеша T
     assert.ok(indexHtml.includes('js/products.js?v=20261125-sticky-purchase'));
     assert.ok(indexHtml.includes('js/app.js?v=20261125-sticky-purchase'));
 });
+
+
+test('пустые состояния корзины и избранного читаемы поверх автомобильного фона', () => {
+    assert.ok(css.includes('background: rgba(255,255,255,.82);'));
+    assert.ok(css.includes('backdrop-filter: blur(14px) saturate(1.12);'));
+    assert.ok(css.includes('.empty-state p {'));
+    assert.ok(css.includes('color: var(--navy);'));
+    assert.ok(css.includes('.cart-empty-state {'));
+    assert.ok(css.includes('.favorites-empty-description {'));
+});
