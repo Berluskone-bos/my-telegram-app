@@ -44,7 +44,7 @@ test('состояния каталога адаптивны, имеют кла�
 });
 
 test('ресурсы каталога обновляют версии кеша Telegram WebView', () => {
-    assert.ok(indexHtml.includes('css/styles.css?v=20261128-rubber-dock-navigation'));
+    assert.ok(indexHtml.includes('css/styles.css?v=20261129-elastic-dock-layer-fix'));
     assert.ok(indexHtml.includes('js/products.js?v=20261125-sticky-purchase'));
     assert.ok(indexHtml.includes('js/app.js?v=20261125-sticky-purchase'));
 });
@@ -60,4 +60,4 @@ test('пустые состояния корзины и избранного ч�
 });
 
 
-test('эластичная нижняя навигация сохраняет реальные экраны и drag-переходы',()=>{assert.ok(indexHtml.includes('id="navIndicator"'));assert.ok(css.includes('.nav-indicator{'));assert.ok(appJs.includes('initRubberNavigation()'));assert.ok(appJs.includes('pointermove'));assert.ok(appJs.includes('this.switchScreen(items[i].dataset.screen)'));assert.ok(appJs.includes('this.syncRubberNavigation?.()'));assert.ok(appJs.includes('prefers-reduced-motion'));assert.ok(!appJs.includes('setExpanded'));});
+test('эластичная нижняя навигация сохраняет реальные экраны и drag-переходы',()=>{assert.ok(indexHtml.includes('id="navIndicator"'));assert.ok(css.includes('.nav-indicator{'));assert.match(css,/\.nav-indicator\{[^}]*z-index:0;/);assert.match(css,/\.bottom-nav \.nav-indicator\s*\{[^}]*z-index:\s*0;/);assert.ok(appJs.includes('initRubberNavigation()'));assert.ok(appJs.includes('pointermove'));assert.ok(appJs.includes('this.switchScreen(items[i].dataset.screen)'));assert.ok(appJs.includes('this.syncRubberNavigation?.()'));assert.ok(appJs.includes('prefers-reduced-motion'));assert.ok(!appJs.includes('setExpanded'));});
