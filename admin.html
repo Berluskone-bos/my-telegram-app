@@ -317,38 +317,37 @@
         /* ===== Боковое меню: узкая полоса с иконками ↔ полная панель ===== */
         :root { --rail: 76px; --panel: 272px; --ink: #0c1440; --glass: rgba(255,255,255,0.74); }
         body {
-            position: relative;
-            isolation: isolate;
-            background: var(--bg);
+            background-color: var(--bg);
+            /* Водяной знак — в самом фоне body, а не в псевдоэлементе за его stacking context. */
             background-image:
                 radial-gradient(520px 420px at 6% 8%, var(--bg-glow-a), transparent 70%),
-                radial-gradient(640px 520px at 96% 100%, var(--bg-glow-b), transparent 70%);
-            background-attachment: fixed;
+                radial-gradient(640px 520px at 96% 100%, var(--bg-glow-b), transparent 70%),
+                linear-gradient(rgba(245,246,248,.915), rgba(245,246,248,.915)),
+                url("/img/car-watermark.webp");
+            background-repeat: no-repeat, no-repeat, no-repeat, no-repeat;
+            background-position: 0 0, 0 0, 0 0, right -54px top 96px;
+            background-size: auto, auto, auto, clamp(280px, 34vw, 520px) auto;
+            background-attachment: fixed, fixed, fixed, fixed;
         }
-        /* Тот же автомобильный мотив, но с меньшей интенсивностью для рабочих экранов */
-        body::before {
-            content: "";
-            position: fixed;
-            z-index: -1;
-            top: 96px;
-            right: -54px;
-            width: clamp(280px, 34vw, 520px);
-            height: min(78vh, 760px);
-            pointer-events: none;
-            background: url("/img/car-watermark.webp") right top / contain no-repeat;
-            opacity: .085;
-            filter: saturate(.55);
+        :root[data-theme="dark"] body {
+            background-image:
+                radial-gradient(520px 420px at 6% 8%, var(--bg-glow-a), transparent 70%),
+                radial-gradient(640px 520px at 96% 100%, var(--bg-glow-b), transparent 70%),
+                linear-gradient(rgba(10,15,34,.95), rgba(10,15,34,.95)),
+                url("/img/car-watermark.webp");
         }
-        :root[data-theme="dark"] body::before { opacity: .05; }
         @media (max-width: 600px) {
-            body::before {
-                top: 112px;
-                right: -72px;
-                width: min(76vw, 330px);
-                height: 62vh;
-                opacity: .065;
+            body {
+                background-position: 0 0, 0 0, 0 0, right -72px top 112px;
+                background-size: auto, auto, auto, min(76vw, 330px) auto;
             }
-            :root[data-theme="dark"] body::before { opacity: .04; }
+            :root[data-theme="dark"] body {
+                background-image:
+                    radial-gradient(520px 420px at 6% 8%, var(--bg-glow-a), transparent 70%),
+                    radial-gradient(640px 520px at 96% 100%, var(--bg-glow-b), transparent 70%),
+                    linear-gradient(rgba(10,15,34,.96), rgba(10,15,34,.96)),
+                    url("/img/car-watermark.webp");
+            }
         }
         .shell { display: flex; min-height: 100vh; }
         .side {

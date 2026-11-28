@@ -10,24 +10,24 @@ const admin = fs.readFileSync(path.join(root, 'admin.html'), 'utf8');
 const carAssetPath = path.join(root, 'img', 'car-watermark.webp');
 const botSource = fs.readFileSync(path.join(root, 'bot', 'bot.js'), 'utf8');
 
-test('Mini App uses a light automotive watermark instead of the notebook grid', () => {
-    assert.match(styles, /background-image:\s*none;/);
-    assert.match(styles, /body::before\s*\{[^}]*car-watermark\.webp/s);
-    assert.match(styles, /opacity:\s*0\.18/);
-    assert.match(index, /css\/styles\.css\?v=20261128-full-color-car-background/);
+test('Mini App paints the automotive watermark as a body background layer', () => {
+    assert.match(styles, /url\(["']?\.\.\/img\/car-watermark\.webp["']?\)/);
+    assert.match(styles, /linear-gradient\(rgba\(255,255,255,0\.85\)/);
+    assert.doesNotMatch(styles, /body::before/);
+    assert.match(index, /css\/styles\.css\?v=20261128-watermark-bg-layer/);
 });
 
-test('Admin dashboard uses the same subtle watermark without removing theme support', () => {
-    assert.match(admin, /body::before\s*\{[^}]*car-watermark\.webp/s);
-    assert.match(admin, /body::before\s*\{[^}]*opacity:\s*\.085;/s);
-    assert.match(admin, /:root\[data-theme="dark"\]\s+body::before\s*\{\s*opacity:\s*\.05;\s*\}/);
-    assert.match(admin, /@media\s*\(max-width:\s*600px\)[\s\S]*?body::before\s*\{[^}]*opacity:\s*\.065;/);
-    assert.match(admin, /:root\[data-theme="dark"\]/);
+test('Admin dashboard keeps the watermark in body background layers for both themes', () => {
+    assert.match(admin, /url\(["']?\/img\/car-watermark\.webp["']?\)/);
+    assert.match(admin, /linear-gradient\(rgba\(245,246,248,\.915\)/);
+    assert.match(admin, /:root\[data-theme="dark"\]\s+body\s*\{[^}]*linear-gradient\(rgba\(10,15,34,\.95\)/s);
+    assert.doesNotMatch(admin, /body::before/);
+    assert.match(admin, /@media\s*\(max-width:\s*600px\)[\s\S]*?background-position:[^;]*right -72px top 112px/);
 });
 
-test('Decorative automotive background cannot intercept interface interactions', () => {
-    assert.match(styles, /body::before\s*\{[^}]*pointer-events:\s*none;/s);
-    assert.match(admin, /body::before\s*\{[^}]*pointer-events:\s*none;/s);
+test('Automotive background uses no overlay element that can intercept interface interactions', () => {
+    assert.doesNotMatch(styles, /body::before/);
+    assert.doesNotMatch(admin, /body::before/);
 });
 
 test('Automotive watermark is shipped as a valid lightweight WebP asset', () => {
