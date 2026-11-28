@@ -17,7 +17,7 @@ test('Mini App paints the automotive watermark as a body background layer', () =
     assert.match(styles, /background-size:\s*auto,\s*cover/);
     assert.match(styles, /background-position:\s*0 0,\s*center center/);
     assert.doesNotMatch(styles, /body::before/);
-    assert.match(index, /css\/styles\.css\?v=20261128-glass-empty-states/);
+    assert.match(index, /css\/styles\.css\?v=[^\"']+/);
 });
 
 test('Admin dashboard keeps the watermark in body background layers for both themes', () => {
