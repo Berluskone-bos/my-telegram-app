@@ -1454,18 +1454,49 @@ a, button, input, select { font-family: inherit; }
 
 /* ===== ИЗБРАННОЕ ===== */
 .empty-state {
-    text-align: center;
-    margin-top: 60px;
-    color: var(--text-muted);
-    font-size: 16px;
+    width: min(100% - 24px, 440px);
+    margin: 44px auto 32px;
+    padding: 28px 20px;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 12px;
+    border: 1px solid rgba(255,255,255,.82);
+    border-radius: 22px;
+    background: rgba(255,255,255,.82);
+    box-shadow: 0 12px 34px rgba(16,27,77,.10), 0 1px 0 rgba(255,255,255,.9) inset;
+    -webkit-backdrop-filter: blur(14px) saturate(1.12);
+    backdrop-filter: blur(14px) saturate(1.12);
+    color: var(--text-secondary);
+    font-size: 16px;
+    text-align: center;
+}
+.empty-state p {
+    margin: 0;
+    color: var(--navy);
+    font-weight: 750;
+    line-height: 1.4;
 }
 .empty-state i,
 .empty-state svg {
-    opacity: 0.4;
+    color: var(--accent-text) !important;
+    opacity: .78;
+}
+.empty-state span {
+    max-width: 300px;
+    color: #566078;
+    font-size: 14px;
+    line-height: 1.5;
+}
+@media (max-width: 600px) {
+    .empty-state {
+        width: min(100% - 20px, 440px);
+        margin-top: 36px;
+        padding: 24px 18px;
+        background: rgba(255,255,255,.86);
+        -webkit-backdrop-filter: blur(16px) saturate(1.1);
+        backdrop-filter: blur(16px) saturate(1.1);
+    }
 }
 
 /* ===== КОРЗИНА ===== */
@@ -1476,14 +1507,10 @@ a, button, input, select { font-family: inherit; }
     display: none !important;
 }
 .cart-empty-state {
-    margin: 44px 0 32px;
-    padding: 0 12px;
+    margin: 44px auto 32px;
 }
 .cart-empty-state span {
     max-width: 280px;
-    color: var(--text-secondary);
-    font-size: 14px;
-    line-height: 1.5;
 }
 .cart-empty-action {
     min-height: 44px;
@@ -2763,9 +2790,6 @@ button:not(:disabled) {
 /* Пустое состояние избранного */
 .favorites-empty-description {
     max-width: 300px;
-    color: var(--text-secondary);
-    font-size: 14px;
-    line-height: 1.5;
 }
 .favorites-empty-action {
     min-height: 44px;
