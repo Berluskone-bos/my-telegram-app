@@ -601,11 +601,10 @@ var App = {
             const r = Math.max(left.x, right.x);
             const width = Math.max(24, r - l);
             const height = 40 * Math.max(.72, Math.min(1.08, Math.sqrt(baseWidth / width)));
-            const top = (40 - height) / 2;
             indicator.style.width = width + 'px';
             indicator.style.height = height + 'px';
             indicator.style.borderRadius = (height / 2) + 'px';
-            indicator.style.transform = 'translate3d(' + (l + offset.x) + 'px, calc(-50% + ' + top + 'px), 0)';
+            indicator.style.transform = 'translate3d(' + (l + offset.x) + 'px, -50%, 0)';
             const navWidth = nav.getBoundingClientRect().width;
             const rightInset = Math.max(0, navWidth - r - offset.x);
             inverseLayer.style.clipPath = 'inset(0px ' + rightInset + 'px 0px ' + Math.max(0, l + offset.x) + 'px round 12px)';
@@ -679,7 +678,7 @@ var App = {
             }
         };
         this.syncRubberNavigation = sync;
-        requestAnimationFrame(() => sync(true));
+        sync(true);
         window.addEventListener('resize', () => sync(true), { passive: true });
 
         const rubber = (x, min, max, distance = 46) => {
