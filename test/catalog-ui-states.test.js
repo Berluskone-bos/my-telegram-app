@@ -44,9 +44,9 @@ test('состояния каталога адаптивны, имеют кла�
 });
 
 test('ресурсы каталога обновляют версии кеша Telegram WebView', () => {
-    assert.ok(indexHtml.includes('css/styles.css?v=20261129-elastic-dock-layer-fix'));
+    assert.ok(indexHtml.includes('css/styles.css?v=20261129-rubber-dock-physics'));
     assert.ok(indexHtml.includes('js/products.js?v=20261125-sticky-purchase'));
-    assert.ok(indexHtml.includes('js/app.js?v=20261125-sticky-purchase'));
+    assert.ok(indexHtml.includes('js/app.js?v=20261129-rubber-dock-physics'));
 });
 
 
@@ -60,4 +60,19 @@ test('пустые состояния корзины и избранного ч�
 });
 
 
-test('эластичная нижняя навигация сохраняет реальные экраны и drag-переходы',()=>{assert.ok(indexHtml.includes('id="navIndicator"'));assert.ok(css.includes('.nav-indicator{'));assert.match(css,/\.nav-indicator\{[^}]*z-index:\s*0;/);assert.match(css,/\.bottom-nav \.nav-indicator\s*\{[^}]*z-index:\s*0;/);assert.ok(appJs.includes('initRubberNavigation()'));assert.ok(appJs.includes('pointermove'));assert.ok(appJs.includes('this.switchScreen(items[i].dataset.screen)'));assert.ok(appJs.includes('this.syncRubberNavigation?.()'));assert.ok(appJs.includes('prefers-reduced-motion'));assert.ok(!appJs.includes('setExpanded'));});
+test('эластичная нижняя навигация повторяет механику Rubber Dock без раскрытия карточки', () => {
+    assert.ok(indexHtml.includes('id="navIndicator"'));
+    assert.ok(css.includes('.bottom-nav .nav-inverse-icons'));
+    assert.ok(css.includes('linear-gradient(120deg, rgba(0,175,199,.28), rgba(102,214,230,.46))'));
+    assert.ok(appJs.includes('initRubberNavigation()'));
+    assert.ok(appJs.includes('nav-inverse-icons'));
+    assert.ok(appJs.includes('inverseLayer.style.clipPath'));
+    assert.ok(appJs.includes('const rubber = (x, min, max, distance = 46)'));
+    assert.ok(appJs.includes('const lead = dragging ? [1100, 56] : [640, 38]'));
+    assert.ok(appJs.includes('pops[index].v -= 3.2'));
+    assert.ok(appJs.includes('this.switchScreen(items[index].dataset.screen)'));
+    assert.ok(appJs.includes('this.syncRubberNavigation?.()'));
+    assert.ok(appJs.includes('prefers-reduced-motion'));
+    assert.ok(!appJs.includes('setExpanded'));
+    assert.ok(!css.includes('z-index: -1'));
+});

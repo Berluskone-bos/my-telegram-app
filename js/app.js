@@ -563,27 +563,194 @@ var App = {
     },
 
     initRubberNavigation() {
-        const nav=document.querySelector('.bottom-nav'), indicator=document.getElementById('navIndicator');
-        const items=[...document.querySelectorAll('.bottom-nav .nav-item')];
-        if(!nav||!indicator||items.length!==4||this._rubberNavReady)return;
-        this._rubberNavReady=true;
-        const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const L={x:0,v:0,t:0},R={x:0,v:0,t:0};let raf=0,last=0,drag=null,suppress=false;
-        const paint=()=>{const l=Math.min(L.x,R.x),r=Math.max(L.x,R.x);indicator.style.width=(r-l)+'px';indicator.style.transform='translate3d('+l+'px,0,0)';};
-        const animate=now=>{const dt=Math.min((now-(last||now))/1000,1/30);last=now;
-            [[L,640,38],[R,150,16]].forEach(([s,k,c])=>{const a=-k*(s.x-s.t)-c*s.v;s.v+=a*dt;s.x+=s.v*dt;});paint();
-            if(Math.abs(L.x-L.t)+Math.abs(R.x-R.t)<.15&&Math.abs(L.v)+Math.abs(R.v)<.25){L.x=L.t;R.x=R.t;L.v=R.v=0;paint();raf=0;last=0;}else raf=requestAnimationFrame(animate);};
-        const set=(l,r,dir=0,instant=false)=>{L.t=l;R.t=r;if(instant||reduced){L.x=l;R.x=r;L.v=R.v=0;paint();return;}if(dir>0){L.v+=24;R.v+=8;}if(dir<0){R.v-=24;L.v-=8;}if(!raf)raf=requestAnimationFrame(animate);};
-        const sync=(instant=false)=>{const a=items.find(x=>x.classList.contains('active'))||items[0],n=nav.getBoundingClientRect(),r=a.getBoundingClientRect();set(r.left-n.left+5,r.right-n.left-5,0,instant);};
-        this.syncRubberNavigation=sync;requestAnimationFrame(()=>sync(true));addEventListener('resize',()=>sync(true),{passive:true});
-        nav.addEventListener('pointerdown',e=>{if(e.button!==undefined&&e.button!==0||!e.target.closest('.nav-item'))return;drag={id:e.pointerId,x:e.clientX,last:e.clientX,live:false,dir:0};});
-        nav.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;if(!drag.live&&Math.abs(e.clientX-drag.x)>6){drag.live=true;nav.setPointerCapture?.(e.pointerId);nav.classList.add('is-dragging');}if(!drag.live)return;e.preventDefault();
-            const n=nav.getBoundingClientRect(),centers=items.map(x=>{const r=x.getBoundingClientRect();return(r.left+r.right)/2-n.left;});drag.dir=Math.sign(e.clientX-drag.last);drag.last=e.clientX;
-            const x=e.clientX-n.left,min=centers[0],max=centers[3],v=x<min?min-(1-1/(1+(min-x)*.55/46))*46:x>max?max+(1-1/(1+(x-max)*.55/46))*46:x,w=items[0].getBoundingClientRect().width-10;set(v-w/2,v+w/2,drag.dir,true);
-        },{passive:false});
-        const finish=e=>{if(!drag||e.pointerId!==drag.id)return;if(drag.live){const n=nav.getBoundingClientRect(),c=(L.x+R.x)/2;const i=items.reduce((b,x,j)=>{const r=x.getBoundingClientRect(),d=Math.abs(c-((r.left+r.right)/2-n.left));return d<b.d?{i:j,d}:{...b};},{i:0,d:Infinity}).i;nav.classList.remove('is-dragging');suppress=true;requestAnimationFrame(()=>suppress=false);this.switchScreen(items[i].dataset.screen);if(e.cancelable)e.preventDefault();}drag=null;};
-        nav.addEventListener('pointerup',finish);nav.addEventListener('pointercancel',finish);
-        nav.addEventListener('click',e=>{if(suppress){e.preventDefault();e.stopImmediatePropagation();}},true);
+        const nav = document.querySelector('.bottom-nav');
+        const indicator = document.getElementById('navIndicator');
+        const items = [...document.querySelectorAll('.bottom-nav .nav-item')];
+        if (!nav || !indicator || items.length !== 4 || this._rubberNavReady) return;
+        this._rubberNavReady = true;
+
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const left = { x: 0, v: 0, t: 0, k: 640, c: 38 };
+        const right = { x: 0, v: 0, t: 0, k: 150, c: 16 };
+        const offset = { x: 0, v: 0, t: 0, k: 300, c: 18 };
+        const pops = items.map(() => ({ x: 1, v: 0, t: 1 }));
+        const inverseLayer = document.createElement('span');
+        inverseLayer.className = 'nav-inverse-icons';
+        inverseLayer.setAttribute('aria-hidden', 'true');
+        items.forEach((item) => {
+            const icon = item.querySelector('.nav-icon');
+            const mirror = document.createElement('span');
+            mirror.className = 'nav-inverse-icon';
+            if (icon) mirror.innerHTML = icon.innerHTML;
+            inverseLayer.appendChild(mirror);
+        });
+        nav.appendChild(inverseLayer);
+
+        let frame = 0;
+        let lastFrame = 0;
+        let drag = null;
+        let suppressClick = false;
+        const baseWidth = Math.max(32, items[0].getBoundingClientRect().width - 12);
+        const step = (spring, dt) => {
+            const acceleration = -spring.k * (spring.x - spring.t) - spring.c * spring.v;
+            spring.v += acceleration * dt;
+            spring.x += spring.v * dt;
+        };
+        const paint = () => {
+            const l = Math.min(left.x, right.x);
+            const r = Math.max(left.x, right.x);
+            const width = Math.max(24, r - l);
+            const height = 40 * Math.max(.72, Math.min(1.08, Math.sqrt(baseWidth / width)));
+            indicator.style.width = width + 'px';
+            indicator.style.height = height + 'px';
+            indicator.style.borderRadius = (height / 2) + 'px';
+            indicator.style.transform = 'translate3d(' + (l + offset.x) + 'px, -50%, 0)';
+            const navWidth = nav.getBoundingClientRect().width;
+            const rightInset = Math.max(0, navWidth - r - offset.x);
+            inverseLayer.style.clipPath = 'inset(0px ' + rightInset + 'px 0px ' + Math.max(0, l + offset.x) + 'px round 12px)';
+            pops.forEach((pop, index) => {
+                const icon = items[index].querySelector('.nav-icon svg, .nav-icon i');
+                if (icon) icon.style.transform = 'scale(' + pop.x + ')';
+            });
+        };
+        const animate = (now) => {
+            const dt = Math.min((now - (lastFrame || now)) / 1000, 1 / 30);
+            lastFrame = now;
+            step(left, dt);
+            step(right, dt);
+            step(offset, dt);
+            pops.forEach((pop) => step(pop, dt));
+            paint();
+            const settled = Math.abs(left.x - left.t) + Math.abs(right.x - right.t) + Math.abs(offset.x - offset.t) < .16
+                && Math.abs(left.v) + Math.abs(right.v) + Math.abs(offset.v) < .28
+                && pops.every((pop) => Math.abs(pop.x - pop.t) < .002 && Math.abs(pop.v) < .01);
+            if (settled) {
+                [left, right, offset].forEach((spring) => { spring.x = spring.t; spring.v = 0; });
+                pops.forEach((pop) => { pop.x = pop.t; pop.v = 0; });
+                paint();
+                frame = 0;
+                lastFrame = 0;
+            } else {
+                frame = requestAnimationFrame(animate);
+            }
+        };
+        const wake = () => {
+            if (reduced) {
+                [left, right, offset].forEach((spring) => { spring.x = spring.t; spring.v = 0; });
+                pops.forEach((pop) => { pop.x = pop.t; pop.v = 0; });
+                paint();
+                return;
+            }
+            if (!frame) frame = requestAnimationFrame(animate);
+        };
+        const target = (center, direction = 0, dragging = false) => {
+            const lead = dragging ? [1100, 56] : [640, 38];
+            const trail = dragging ? [320, 26] : [150, 16];
+            if (direction > 0) {
+                [left.k, left.c] = trail;
+                [right.k, right.c] = lead;
+                left.v += dragging ? 0 : 14;
+                right.v += dragging ? 0 : 26;
+            } else if (direction < 0) {
+                [left.k, left.c] = lead;
+                [right.k, right.c] = trail;
+                left.v -= dragging ? 0 : 26;
+                right.v -= dragging ? 0 : 14;
+            } else {
+                [left.k, left.c] = [600, 44];
+                [right.k, right.c] = [600, 44];
+            }
+            left.t = center - baseWidth / 2;
+            right.t = center + baseWidth / 2;
+            wake();
+        };
+        const sync = (instant = false) => {
+            const active = items.find((item) => item.classList.contains('active')) || items[0];
+            const navRect = nav.getBoundingClientRect();
+            const rect = active.getBoundingClientRect();
+            const center = (rect.left + rect.right) / 2 - navRect.left;
+            const current = (left.x + right.x) / 2;
+            offset.t = 0;
+            target(center, instant ? 0 : Math.sign(center - current));
+            if (instant) {
+                [left, right, offset].forEach((spring) => { spring.x = spring.t; spring.v = 0; });
+                paint();
+            }
+        };
+        this.syncRubberNavigation = sync;
+        sync(true);
+        window.addEventListener('resize', () => sync(true), { passive: true });
+
+        const rubber = (x, min, max, distance = 46) => {
+            if (x < min) return min - (1 - 1 / ((min - x) * .55 / distance + 1)) * distance;
+            if (x > max) return max + (1 - 1 / ((x - max) * .55 / distance + 1)) * distance;
+            return x;
+        };
+        nav.addEventListener('pointerdown', (event) => {
+            if ((event.button !== undefined && event.button !== 0) || !event.target.closest('.nav-item')) return;
+            drag = { id: event.pointerId, start: event.clientX, last: event.clientX, live: false, direction: 0 };
+        });
+        nav.addEventListener('pointermove', (event) => {
+            if (!drag || event.pointerId !== drag.id) return;
+            if (!drag.live && Math.abs(event.clientX - drag.start) > 4) {
+                drag.live = true;
+                nav.setPointerCapture?.(event.pointerId);
+                nav.classList.add('is-dragging');
+            }
+            if (!drag.live) return;
+            event.preventDefault();
+            const navRect = nav.getBoundingClientRect();
+            const centers = items.map((item) => {
+                const rect = item.getBoundingClientRect();
+                return (rect.left + rect.right) / 2 - navRect.left;
+            });
+            const raw = event.clientX - navRect.left;
+            const delta = event.clientX - drag.last;
+            if (Math.abs(delta) > .5) drag.direction = Math.sign(delta);
+            drag.last = event.clientX;
+            const center = rubber(raw, centers[0], centers[centers.length - 1]);
+            target(center, drag.direction, true);
+            offset.t = (raw - center) * .35;
+            wake();
+        }, { passive: false });
+
+        const finish = (event) => {
+            if (!drag || event.pointerId !== drag.id) return;
+            if (drag.live) {
+                const center = (left.t + right.t) / 2;
+                const index = items.reduce((best, item, itemIndex) => {
+                    const rect = item.getBoundingClientRect();
+                    const itemCenter = (rect.left + rect.right) / 2 - nav.getBoundingClientRect().left;
+                    const distance = Math.abs(center - itemCenter);
+                    return distance < best.distance ? { index: itemIndex, distance } : best;
+                }, { index: 0, distance: Infinity }).index;
+                nav.classList.remove('is-dragging');
+                offset.t = 0;
+                suppressClick = true;
+                requestAnimationFrame(() => { suppressClick = false; });
+                this.switchScreen(items[index].dataset.screen);
+                if (event.cancelable) event.preventDefault();
+            }
+            drag = null;
+        };
+        nav.addEventListener('pointerup', finish);
+        nav.addEventListener('pointercancel', finish);
+        nav.addEventListener('click', (event) => {
+            if (suppressClick) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+        }, true);
+
+        items.forEach((item, index) => {
+            item.addEventListener('click', () => {
+                if (suppressClick) return;
+                pops.forEach((pop) => { pop.t = 1; });
+                pops[index].v -= 3.2;
+                wake();
+            });
+        });
+        paint();
     },
 
     switchScreen(screenName) {
