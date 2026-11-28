@@ -29,13 +29,13 @@
 body {
     font-family: var(--font);
     background-color: var(--bg);
-    /* Автомобиль — отдельный слой фона с белой вуалью; без отрицательного z-index. */
+    /* Полноформатный автомобильный фон: изображение заполняет экран, контентные поверхности остаются выше него. */
     background-image:
-        linear-gradient(rgba(255,255,255,0.85), rgba(255,255,255,0.85)),
+        linear-gradient(rgba(255,255,255,0.44), rgba(255,255,255,0.44)),
         url("../img/car-watermark.webp");
     background-repeat: no-repeat, no-repeat;
-    background-position: 0 0, right -34px top 150px;
-    background-size: auto, min(66vw, 430px) auto;
+    background-position: 0 0, center center;
+    background-size: auto, cover;
     background-attachment: fixed, fixed;
     color: var(--text-primary);
     padding-bottom: 80px;
@@ -45,8 +45,8 @@ body {
 }
 @media (max-width: 600px) {
     body {
-        background-position: 0 0, right -48px top 138px;
-        background-size: auto, min(74vw, 310px) auto;
+        background-position: 0 0, center center;
+        background-size: auto, cover;
     }
 }
 a, button, input, select { font-family: inherit; }
