@@ -7,7 +7,8 @@ const root = path.join(__dirname, '..');
 const styles = fs.readFileSync(path.join(root, 'css', 'styles.css'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const admin = fs.readFileSync(path.join(root, 'admin.html'), 'utf8');
-const carAssetPath = path.join(root, 'img', 'car-watermark.webp');
+const desktopAssetPath = path.join(root, 'img', 'avtopromoil-admin-background.webp');
+const mobileAssetPath = path.join(root, 'img', 'avtopromoil-mobile-background.webp');
 const botSource = fs.readFileSync(path.join(root, 'bot', 'bot.js'), 'utf8');
 
 test('Mini App paints the automotive watermark as a body background layer', () => {
@@ -34,17 +35,19 @@ test('Automotive background uses no overlay element that can intercept interface
     assert.doesNotMatch(admin, /body::before/);
 });
 
-test('Automotive watermark is shipped as a valid lightweight WebP asset', () => {
-    assert.equal(fs.existsSync(carAssetPath), true);
-    const asset = fs.readFileSync(carAssetPath);
-    assert.equal(asset.subarray(0, 4).toString('ascii'), 'RIFF');
-    assert.equal(asset.subarray(8, 12).toString('ascii'), 'WEBP');
-    // RIFF size stores the file length minus the 8-byte RIFF header.
-    assert.equal(asset.readUInt32LE(4), asset.length - 8);
+test('Premium desktop and mobile backgrounds are valid WebP assets', () => {
+    for (const assetPath of [desktopAssetPath, mobileAssetPath]) {
+        assert.equal(fs.existsSync(assetPath), true, assetPath);
+        const asset = fs.readFileSync(assetPath);
+        assert.equal(asset.subarray(0, 4).toString('ascii'), 'RIFF');
+        assert.equal(asset.subarray(8, 12).toString('ascii'), 'WEBP');
+        assert.equal(asset.readUInt32LE(4), asset.length - 8);
+    }
 });
 
 
 test('Admin watermark asset is served from the repository image directory', () => {
-    assert.match(botSource, /app\.get\(['"]\/img\/car-watermark\.webp['"]/);
-    assert.match(botSource, /path\.join\(__dirname, ['"]\.\.['"], ['"]img['"], ['"]car-watermark\.webp['"]\)/);
+    assert.match(botSource, /avtopromoil-admin-background\.webp/);
+    assert.match(botSource, /avtopromoil-mobile-background\.webp/);
+    assert.match(botSource, /app\.get\('\/img\/' \+ backgroundAsset/);
 });
