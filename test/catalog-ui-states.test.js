@@ -66,6 +66,9 @@ test('эластичная нижняя навигация повторяет м
     assert.ok(css.includes('linear-gradient(120deg, rgba(0,175,199,.28), rgba(102,214,230,.46))'));
     assert.ok(appJs.includes('initRubberNavigation()'));
     assert.ok(appJs.includes('nav-inverse-icons'));
+    assert.ok(appJs.includes('const height = Math.min(26, iconHeight + 4)'));
+    assert.ok(appJs.includes("indicator.style.top = (iconTop + iconHeight / 2) + 'px'"));
+    assert.ok(css.includes('height: 26px;'));
     assert.ok(appJs.includes('inverseLayer.style.clipPath'));
     assert.ok(appJs.includes('const rubber = (x, min, max, distance = 46)'));
     assert.ok(appJs.includes('const lead = dragging ? [1100, 56] : [640, 38]'));
