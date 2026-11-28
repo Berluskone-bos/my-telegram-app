@@ -2323,13 +2323,6 @@ a, button, input, select { font-family: inherit; }
         transition: none !important;
     }
 }
-@media (prefers-reduced-motion: reduce) {
-    .bottom-nav .nav-item,
-    .bottom-nav .nav-item .nav-icon svg,
-    .bottom-nav .nav-item .nav-icon i {
-        transition: none !important;
-    }
-}
 
 /* ===== ИНФОРМАЦИОННЫЕ СТРАНИЦЫ ===== */
 
