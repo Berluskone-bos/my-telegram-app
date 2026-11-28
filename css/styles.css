@@ -83,7 +83,7 @@ a, button, input, select { font-family: inherit; }
     min-width: 0;
 }
 .header-logo-img {
-    height: 40px;
+    height: 26px;
     width: auto;
     max-width: min(220px, 58vw);
     object-fit: contain;
@@ -2222,7 +2222,7 @@ a, button, input, select { font-family: inherit; }
 .bottom-nav .nav-indicator {
     position: absolute;
     z-index: 0;
-    top: calc((100% - env(safe-area-inset-bottom)) / 2);
+    top: 0;
     bottom: auto;
     left: 0;
     width: 25%;
