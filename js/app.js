@@ -590,32 +590,28 @@ var App = {
         let lastFrame = 0;
         let drag = null;
         let suppressClick = false;
-        const baseWidth = Math.max(32, items[0].getBoundingClientRect().width - 12);
+        const baseWidth = 42;
         const step = (spring, dt) => {
             const acceleration = -spring.k * (spring.x - spring.t) - spring.c * spring.v;
             spring.v += acceleration * dt;
             spring.x += spring.v * dt;
         };
         const paint = () => {
-            const l = Math.min(left.x, right.x);
-            const r = Math.max(left.x, right.x);
-            const width = Math.max(24, r - l);
+            const center = (left.x + right.x) / 2 + offset.x;
+            const diameter = 42;
             const navRect = nav.getBoundingClientRect();
             const iconRect = items[0].querySelector('.nav-icon')?.getBoundingClientRect();
-            const iconTop = iconRect ? iconRect.top - navRect.top : 12;
+            const iconTop = iconRect ? iconRect.top - navRect.top : 18;
             const iconHeight = iconRect?.height || 22;
-            // Keep the capsule around the icon row only; the label sits below it.
-            const height = Math.min(26, iconHeight + 4);
-            indicator.style.width = width + 'px';
-            indicator.style.height = height + 'px';
-            indicator.style.top = (iconTop + iconHeight / 2) + 'px';
-            indicator.style.borderRadius = (height / 2) + 'px';
-            indicator.style.transform = 'translate3d(' + (l + offset.x) + 'px, -50%, 0)';
-            inverseLayer.style.top = iconTop + 'px';
-            inverseLayer.style.height = iconHeight + 'px';
-            const navWidth = navRect.width;
-            const rightInset = Math.max(0, navWidth - r - offset.x);
-            inverseLayer.style.clipPath = 'inset(0px ' + rightInset + 'px 0px ' + Math.max(0, l + offset.x) + 'px round 12px)';
+            const iconCenter = iconTop + iconHeight / 2;
+            indicator.style.width = diameter + 'px';
+            indicator.style.height = diameter + 'px';
+            indicator.style.top = iconCenter + 'px';
+            indicator.style.borderRadius = '50%';
+            indicator.style.transform = 'translate3d(' + (center - diameter / 2) + 'px, -50%, 0)';
+            inverseLayer.style.top = (iconCenter - diameter / 2) + 'px';
+            inverseLayer.style.height = diameter + 'px';
+            inverseLayer.style.clipPath = 'circle(' + (diameter / 2) + 'px at ' + center + 'px ' + (diameter / 2) + 'px)';
             pops.forEach((pop, index) => {
                 const icon = items[index].querySelector('.nav-icon svg, .nav-icon i');
                 if (icon) icon.style.transform = 'scale(' + pop.x + ')';
