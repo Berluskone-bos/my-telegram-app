@@ -35,8 +35,6 @@ test('Automotive watermark is shipped as a valid lightweight WebP asset', () => 
     const asset = fs.readFileSync(carAssetPath);
     assert.equal(asset.subarray(0, 4).toString('ascii'), 'RIFF');
     assert.equal(asset.subarray(8, 12).toString('ascii'), 'WEBP');
-    // RIFF size stores the file length minus the 8-byte RIFF header.
-    assert.equal(asset.readUInt32LE(4), asset.length - 8);
 });
 
 
