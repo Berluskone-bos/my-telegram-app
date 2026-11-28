@@ -44,9 +44,9 @@ test('состояния каталога адаптивны, имеют кла�
 });
 
 test('ресурсы каталога обновляют версии кеша Telegram WebView', () => {
-    assert.ok(indexHtml.includes('css/styles.css?v=20261129-rubber-dock-physics'));
+    assert.ok(indexHtml.includes('css/styles.css?v=20261129-icon-only-rubber-dock'));
     assert.ok(indexHtml.includes('js/products.js?v=20261125-sticky-purchase'));
-    assert.ok(indexHtml.includes('js/app.js?v=20261129-rubber-dock-physics'));
+    assert.ok(indexHtml.includes('js/app.js?v=20261129-icon-only-rubber-dock'));
 });
 
 
@@ -62,14 +62,20 @@ test('пустые состояния корзины и избранного ч�
 
 test('эластичная нижняя навигация повторяет механику Rubber Dock без раскрытия карточки', () => {
     assert.ok(indexHtml.includes('id="navIndicator"'));
+    assert.ok(indexHtml.includes('aria-label="Главная"'));
+    assert.ok(indexHtml.includes('aria-label="Избранное"'));
+    assert.ok(indexHtml.includes('aria-label="Корзина"'));
+    assert.ok(indexHtml.includes('aria-label="Профиль"'));
+    assert.ok(!indexHtml.includes('class="nav-label"'));
     assert.ok(css.includes('.bottom-nav .nav-inverse-icons'));
     assert.ok(css.includes('linear-gradient(120deg, rgba(0,175,199,.28), rgba(102,214,230,.46))'));
     assert.ok(appJs.includes('initRubberNavigation()'));
     assert.ok(appJs.includes('nav-inverse-icons'));
-    assert.ok(appJs.includes('const height = Math.min(26, iconHeight + 4)'));
-    assert.ok(appJs.includes("indicator.style.top = (iconTop + iconHeight / 2) + 'px'"));
-    assert.ok(css.includes('height: 26px;'));
+    assert.ok(appJs.includes('const diameter = 42'));
+    assert.ok(appJs.includes("indicator.style.borderRadius = '50%'"));
+    assert.ok(css.includes('height: 42px;'));
     assert.ok(appJs.includes('inverseLayer.style.clipPath'));
+    assert.ok(appJs.includes("indicator.style.borderRadius = '50%'"));
     assert.ok(appJs.includes('const rubber = (x, min, max, distance = 46)'));
     assert.ok(appJs.includes('const lead = dragging ? [1100, 56] : [640, 38]'));
     assert.ok(appJs.includes('pops[index].v -= 3.2'));
