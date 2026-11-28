@@ -27,43 +27,27 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
-    position: relative;
-    isolation: isolate;
     font-family: var(--font);
     background-color: var(--bg);
-    background-image: none;
+    /* Автомобиль — отдельный слой фона с белой вуалью; без отрицательного z-index. */
+    background-image:
+        linear-gradient(rgba(255,255,255,0.85), rgba(255,255,255,0.85)),
+        url("../img/car-watermark.webp");
+    background-repeat: no-repeat, no-repeat;
+    background-position: 0 0, right -34px top 150px;
+    background-size: auto, min(66vw, 430px) auto;
+    background-attachment: fixed, fixed;
     color: var(--text-primary);
     padding-bottom: 80px;
     overflow-x: hidden;
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
 }
-
-/* Ненавязчивый автомобильный водяной знак из фирменного изображения */
-body::before {
-    content: "";
-    position: fixed;
-    z-index: -1;
-    top: 150px;
-    right: -34px;
-    width: min(66vw, 430px);
-    height: min(76vh, 760px);
-    pointer-events: none;
-    background: url("../img/car-watermark.webp") right top / contain no-repeat;
-    opacity: 0.18;
-    filter: saturate(0.62);
-}
 @media (max-width: 600px) {
-    body::before {
-        top: 138px;
-        right: -48px;
-        width: min(74vw, 310px);
-        height: 62vh;
-        opacity: 0.15;
+    body {
+        background-position: 0 0, right -48px top 138px;
+        background-size: auto, min(74vw, 310px) auto;
     }
-}
-@media (prefers-reduced-motion: reduce) {
-    body::before { transition: none; }
 }
 a, button, input, select { font-family: inherit; }
 
