@@ -2217,24 +2217,76 @@ a, button, input, select { font-family: inherit; }
     border-top: 1px solid var(--border);
     background: var(--bg);
     z-index: 100;
+    touch-action: pan-y;
 }
 .bottom-nav .nav-indicator {
     position: absolute;
     z-index: 0;
-    top: 5px;
-    bottom: 5px;
+    top: calc((100% - env(safe-area-inset-bottom)) / 2);
+    bottom: auto;
     left: 0;
     width: 25%;
-    border-radius: 14px;
-    background: linear-gradient(135deg, rgba(0,175,199,.16), rgba(102,214,230,.28));
-    border: 1px solid rgba(0,175,199,.24);
+    height: 40px;
+    border-radius: 999px;
+    background: linear-gradient(120deg, rgba(0,175,199,.28), rgba(102,214,230,.46));
+    border: 1px solid rgba(0,175,199,.34);
+    box-shadow: 0 5px 16px rgba(0, 95, 120, .12), inset 0 1px 0 rgba(255,255,255,.32);
     pointer-events: none;
-    will-change: transform, width;
-    transform: translate3d(0,0,0);
+    will-change: transform, width, height;
 }
-.bottom-nav .nav-item { z-index: 1; }
+.bottom-nav .nav-item {
+    z-index: 1;
+    position: relative;
+    touch-action: pan-y;
+    transition: color .18s ease;
+}
+.bottom-nav .nav-item .nav-icon svg,
+.bottom-nav .nav-item .nav-icon i {
+    transform-origin: center;
+    will-change: transform;
+}
+.bottom-nav .nav-inverse-icons {
+    position: absolute;
+    z-index: 2;
+    top: 12px;
+    left: 0;
+    right: 0;
+    height: 22px;
+    display: flex;
+    pointer-events: none;
+    overflow: hidden;
+    color: var(--navy, #101B4D);
+}
+.bottom-nav .nav-inverse-icon {
+    width: 25%;
+    height: 22px;
+    flex: 0 0 25%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.bottom-nav .nav-inverse-icon svg,
+.bottom-nav .nav-inverse-icon i {
+    width: 22px;
+    height: 22px;
+    stroke-width: 2.1;
+}
+.bottom-nav.is-dragging {
+    cursor: grabbing;
+}
+.bottom-nav.is-dragging .nav-item {
+    cursor: grabbing;
+}
+@media (prefers-reduced-motion: reduce) {
+    .bottom-nav .nav-item,
+    .bottom-nav .nav-item .nav-icon svg,
+    .bottom-nav .nav-item .nav-icon i {
+        transition: none !important;
+    }
+}
 
 /* ===== ИНФОРМАЦИОННЫЕ СТРАНИЦЫ ===== */
+
 .page-content {
     padding: 20px 16px 40px;
 }
