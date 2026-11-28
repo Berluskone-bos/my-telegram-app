@@ -32,7 +32,7 @@ body {
     /* Полноформатный автомобильный фон; карточки и панели остаются выше него. */
     background-image:
         linear-gradient(rgba(255,255,255,0.44), rgba(255,255,255,0.44)),
-        url("../img/car-watermark.webp");
+        url("../img/avtopromoil-admin-background.webp");
     background-repeat: no-repeat, no-repeat;
     background-position: 0 0, center center;
     background-size: auto, cover;
@@ -45,6 +45,9 @@ body {
 }
 @media (max-width: 600px) {
     body {
+        background-image:
+            linear-gradient(rgba(255,255,255,0.44), rgba(255,255,255,0.44)),
+            url("../img/avtopromoil-mobile-background.webp");
         background-position: 0 0, center center;
         background-size: auto, cover;
     }
