@@ -322,30 +322,30 @@
             background-image:
                 radial-gradient(520px 420px at 6% 8%, var(--bg-glow-a), transparent 70%),
                 radial-gradient(640px 520px at 96% 100%, var(--bg-glow-b), transparent 70%),
-                linear-gradient(rgba(245,246,248,.915), rgba(245,246,248,.915)),
+                linear-gradient(rgba(245,246,248,.58), rgba(245,246,248,.58)),
                 url("/img/car-watermark.webp");
             background-repeat: no-repeat, no-repeat, no-repeat, no-repeat;
-            background-position: 0 0, 0 0, 0 0, right -54px top 96px;
-            background-size: auto, auto, auto, clamp(280px, 34vw, 520px) auto;
+            background-position: 0 0, 0 0, 0 0, center center;
+            background-size: auto, auto, auto, cover;
             background-attachment: fixed, fixed, fixed, fixed;
         }
         :root[data-theme="dark"] body {
             background-image:
                 radial-gradient(520px 420px at 6% 8%, var(--bg-glow-a), transparent 70%),
                 radial-gradient(640px 520px at 96% 100%, var(--bg-glow-b), transparent 70%),
-                linear-gradient(rgba(10,15,34,.95), rgba(10,15,34,.95)),
+                linear-gradient(rgba(10,15,34,.78), rgba(10,15,34,.78)),
                 url("/img/car-watermark.webp");
         }
         @media (max-width: 600px) {
             body {
-                background-position: 0 0, 0 0, 0 0, right -72px top 112px;
-                background-size: auto, auto, auto, min(76vw, 330px) auto;
+                background-position: 0 0, 0 0, 0 0, center center;
+                background-size: auto, auto, auto, cover;
             }
             :root[data-theme="dark"] body {
                 background-image:
                     radial-gradient(520px 420px at 6% 8%, var(--bg-glow-a), transparent 70%),
                     radial-gradient(640px 520px at 96% 100%, var(--bg-glow-b), transparent 70%),
-                    linear-gradient(rgba(10,15,34,.96), rgba(10,15,34,.96)),
+                    linear-gradient(rgba(10,15,34,.82), rgba(10,15,34,.82)),
                     url("/img/car-watermark.webp");
             }
         }
