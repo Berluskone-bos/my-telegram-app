@@ -12,7 +12,7 @@ const mobileAssetPath = path.join(root, 'img', 'avtopromoil-mobile-background.we
 const botSource = fs.readFileSync(path.join(root, 'bot', 'bot.js'), 'utf8');
 
 test('Mini App paints the automotive watermark as a body background layer', () => {
-    assert.match(styles, /url\(["']?\.\.\/img\/car-watermark\.webp["']?\)/);
+    assert.match(styles, /url\(["']?\.\.\/img\/avtopromoil-admin-background\.webp["']?\)/);
     assert.match(styles, /linear-gradient\(rgba\(255,255,255,0\.44\)/);
     assert.match(styles, /background-size:\s*auto,\s*cover/);
     assert.match(styles, /background-position:\s*0 0,\s*center center/);
@@ -21,7 +21,7 @@ test('Mini App paints the automotive watermark as a body background layer', () =
 });
 
 test('Admin dashboard keeps the watermark in body background layers for both themes', () => {
-    assert.match(admin, /url\(["']?\/img\/car-watermark\.webp["']?\)/);
+    assert.match(admin, /url\(["']?\/img\/avtopromoil-admin-background\.webp["']?\)/);
     assert.match(admin, /linear-gradient\(rgba\(245,246,248,\.58\)/);
     assert.match(admin, /background-size:\s*auto,\s*auto,\s*auto,\s*cover/);
     assert.match(admin, /:root\[data-theme="dark"\]\s+body\s*\{[^}]*linear-gradient\(rgba\(10,15,34,\.78\)/s);
