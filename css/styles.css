@@ -2130,7 +2130,7 @@ a, button, input, select { font-family: inherit; }
 
 /* ===== ЭЛАСТИЧНАЯ НИЖНЯЯ НАВИГАЦИЯ AVTOPROMOIL ===== */
 .bottom-nav{position:fixed;bottom:0;left:0;right:0;isolation:isolate;background:var(--bg);display:flex;justify-content:space-around;padding:8px 0 env(safe-area-inset-bottom);border-top:1px solid var(--border);z-index:100;overflow:hidden;touch-action:pan-y}
-.nav-indicator{position:absolute;z-index:-1;top:5px;bottom:calc(5px + env(safe-area-inset-bottom));left:0;width:0;border-radius:18px;background:linear-gradient(135deg,rgba(0,175,199,.20),rgba(102,214,230,.30));border:1px solid rgba(0,175,199,.22);pointer-events:none;will-change:width,transform}
+.nav-indicator{position:absolute;z-index: 0;top:5px;bottom:calc(5px + env(safe-area-inset-bottom));left:0;width:0;border-radius:18px;background:linear-gradient(135deg,rgba(0,175,199,.20),rgba(102,214,230,.30));border:1px solid rgba(0,175,199,.22);pointer-events:none;will-change:width,transform}
 .nav-item{text-align:center;font-size:11px;color:var(--text-muted);cursor:pointer;flex:1;padding:4px 0;transition:color .18s ease;position:relative;z-index:1;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:pan-y}
 .nav-item.active{color:var(--navy,#101B4D)}
 
@@ -2220,7 +2220,7 @@ a, button, input, select { font-family: inherit; }
 }
 .bottom-nav .nav-indicator {
     position: absolute;
-    z-index: -1;
+    z-index: 0;
     top: 5px;
     bottom: 5px;
     left: 0;
