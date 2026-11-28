@@ -58,3 +58,6 @@ test('пустые состояния корзины и избранного ч�
     assert.ok(css.includes('.cart-empty-state {'));
     assert.ok(css.includes('.favorites-empty-description {'));
 });
+
+
+test('эластичная нижняя навигация сохраняет реальные экраны и drag-переходы',()=>{assert.ok(indexHtml.includes('id="navIndicator"'));assert.ok(css.includes('.nav-indicator{'));assert.ok(appJs.includes('initRubberNavigation()'));assert.ok(appJs.includes('pointermove'));assert.ok(appJs.includes('this.switchScreen(items[i].dataset.screen)'));assert.ok(appJs.includes('this.syncRubberNavigation?.()'));assert.ok(appJs.includes('prefers-reduced-motion'));assert.ok(!appJs.includes('setExpanded'));});
