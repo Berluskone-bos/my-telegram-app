@@ -1529,7 +1529,7 @@
 - [x] Add PostgreSQL regression test: first attempt fails, state remains, same update replay succeeds, outbox stays unique.
 - [ ] Verify all required CI checks; merge only after green CI and PR mergeability.
 - [x] PR #308 merged with commit a3f639a9742a933e71cfb3bac475a839e9459bc8; user confirmed production deployment.
-- [ ] PR #309: make registration, vehicle edit, route issue, and photo conversation-state handling retry-safe; add failure/replay tests for each flow.
+- [x] PR #309 merged with commit bae85a4f211dd542181625e89f2bd75321b380df; user confirmed production deployment. Full handler-level failure/replay tests for route-issue and photo remain optional follow-up.
 
 
 ## Courier conversation retry safety — PR #309
@@ -1543,3 +1543,11 @@
 - [ ] Add full handler-level failure/replay cases for route-issue location and photo binding (optional follow-up).
 - [ ] Verify CI, inspect all checks, merge only when green and mergeable.
 - [ ] Wait for user production-deployment confirmation after merge.
+
+
+## Production pricing guard — PR #310
+- [x] Extract production TRUST_CLIENT_PRICES guard into a small testable function without changing policy.
+- [x] Test rejection when NODE_ENV=production and TRUST_CLIENT_PRICES=true.
+- [x] Test safe production configurations and explicit non-production opt-in.
+- [x] Add subprocess test for actual main bot exit status 1 before database startup.
+- [ ] Verify CI, inspect all checks, merge only when green and mergeable.

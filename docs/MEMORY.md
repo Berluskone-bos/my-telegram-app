@@ -1346,4 +1346,11 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - PR #309 changes dispatcher to non-destructive get() and clears state only after terminal/successful processing. Registration uses Telegram ID uniqueness to detect a committed replay; vehicle updates are naturally repeatable with the same owner scope. Route-issue admin notification uses a stable outbox dedup key.
 - PostgreSQL handler tests simulate transient ECONNRESET during registration and vehicle update, asserting state remains and same message replay succeeds.
 - `recordRouteTransferRequest` now treats the same reason/location as `already_requested` and rejects a different concurrent location; photo attachment accepts same-file replay and prevents replacement by a different file ID. Added DB integration assertions for both.
-- Branch: reliability/courier-conversation-retry-safety. CI and merge remain pending; full route-issue/photo handler replay tests are a possible follow-up, and production deployment requires separate user confirmation.
+- PR #309 merged with commit bae85a4f211dd542181625e89f2bd75321b380df; user confirmed successful production deployment. Full route-issue/photo handler replay tests remain optional follow-up.
+
+
+## 29.11.2026 — production pricing config regression test (PR #310 in progress)
+- PR #309 was merged as bae85a4f211dd542181625e89f2bd75321b380df; user confirmed successful production deployment.
+- Next security gap: TRUST_CLIENT_PRICES=true must fail fast under NODE_ENV=production. Extracted existing guard to bot/security-config.js; policy unchanged.
+- Added unit tests for unsafe/safe environment combinations and subprocess test asserting actual bot startup exits 1 with the security message before DB startup.
+- Branch: security/trust-client-prices-config-test. Await CI, merge and deployment confirmation.

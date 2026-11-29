@@ -771,7 +771,7 @@ PR #305 добавляет интеграционный тест с PostgreSQL �
 - Lease recovery is activated by a subsequent Telegram retry; this implementation does not add an independent background replay worker. If Telegram stops retrying, an expired inbox row remains available for operational inspection but is not autonomously replayed.
 
 
-## 19. Retry-safe courier conversation state (PR #309 — in progress)
+## 19. Retry-safe courier conversation state (PR #309 — merged and deployed; merge commit bae85a4f211dd542181625e89f2bd75321b380df)
 
 PR #308 closed the pending delivery-reason loss window and was merged with commit `a3f639a9742a933e71cfb3bac475a839e9459bc8`; the user confirmed production deployment.
 
@@ -785,4 +785,13 @@ Changes prepared on branch `reliability/courier-conversation-retry-safety`:
 - Route-issue request is idempotent for the same reason/location pair; a concurrent different location cannot overwrite the first committed request. Admin notification uses a stable outbox deduplication key.
 - Handler-level PostgreSQL tests simulate one-time ECONNRESET during registration and vehicle update and assert state retention/replay. DB tests cover same/different route issue replay and same/different photo file ID.
 
-Remaining verification: CI and mergeability. Full handler-level failure/replay tests for route-issue and photo remain a possible follow-up; do not mark production deployed until the user confirms after merge.
+User confirmed production deployment after merge. Full handler-level failure/replay tests for route-issue and photo remain a possible follow-up.
+
+
+## 20. Production pricing configuration guard (PR #310 — in progress)
+
+- Extracted the production pricing guard into `bot/security-config.js` as `assertSafePricingConfig(env)`.
+- The main bot still exits with status 1 before database startup if `NODE_ENV=production` and `TRUST_CLIENT_PRICES=true`.
+- Added unit cases for production reject, production DB-authoritative allow, and non-production explicit opt-in.
+- Added a subprocess regression test that starts the actual main bot with the unsafe production configuration and asserts exit status 1 plus the security error.
+- Remaining: CI and mergeability. This is a configuration regression test, not a production config change.
