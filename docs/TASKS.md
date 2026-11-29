@@ -1550,4 +1550,14 @@
 - [x] Test rejection when NODE_ENV=production and TRUST_CLIENT_PRICES=true.
 - [x] Test safe production configurations and explicit non-production opt-in.
 - [x] Add subprocess test for actual main bot exit status 1 before database startup.
-- [ ] Verify CI, inspect all checks, merge only when green and mergeable.
+- [x] CI run `46302152186` SUCCESS; PR #310 merged, merge commit `a03640d950556aaf305c324035dfea0acab0fe29`.
+- [ ] Production deployment confirmation from owner.
+
+
+## 29.11.2026 — workspace calendar RBAC negative tests
+- [x] Rechecked existing coverage: dashboard field matrix, product approvals GET/PUT role boundaries and concurrency, admin staff ID protections, role/session revocation and last-admin guard are already covered by PostgreSQL/HTTP tests.
+- [x] Extended `test/workspace-calendar.pg.test.js`: spoofed `created_by` is ignored and authenticated manager remains the creator.
+- [x] Added negative cases: employee cannot add `assignedTo` while changing own task status; non-task calendar item cannot be changed through self-update; employee cannot cancel own task; rejected writes leave DB state unchanged.
+- [x] Existing checks retained: employee cannot update another employee's task or create calendar items.
+- [ ] Run full CI for this branch; merge only after all required checks pass.
+- [ ] Production deployment confirmation remains separate and must come from owner.
