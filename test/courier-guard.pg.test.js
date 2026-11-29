@@ -504,6 +504,8 @@ test('курьерский бот: кнопки отменённого зака�
     const retryReason = await mk('cg_pending_retry');
     await press(`startroute_${retryReason.route.id}`);
     await press(`failreason_${retryReason.route.id}_${retryReason.stopId}_other`);
+    // Текстовый обработчик сначала проверяет обычный диалог; изолируем сценарий от его состояния.
+    await pool.query("DELETE FROM telegram_bot_states WHERE bot_name = 'courier' AND chat_id = 900002 AND user_id = 900002 AND state_key = 'conversation'");
     const originalFailDeliveryStop = db.failDeliveryStop;
     let failReasonOnce = true;
     db.failDeliveryStop = async (...args) => {
