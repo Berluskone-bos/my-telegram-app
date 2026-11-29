@@ -22,6 +22,7 @@ test('курьерский бот: кнопки отменённого зака�
         on(ev, fn) { handlers[ev] = fn; }
         once() {}
         onText() {}
+        processUpdate() { /* this test invokes registered handlers directly */ }
         getMe() { return Promise.resolve({ id: 1, username: 'x' }); }
         setMyCommands() { return Promise.resolve(true); }
         sendMessage(...a) { const result = { message_id: nextMessageId++ }; calls.push(['sendMessage', ...a, result]); return Promise.resolve(result); }

@@ -9,6 +9,8 @@ const https = require('https');
 const db = require('./db-adapter');
 const { parseDeliveryRatingCallback } = require('./delivery-rating');
 const { isTrustedAdminSender, bindWebAppOrderIdentity } = require('./telegram-update-guards');
+const { createTelegramUpdateInbox } = require('./telegram-update-inbox');
+const { createTrackedUpdateProcessor } = require('./telegram-update-processor');
 
 // ═══════════════════════════════════════════
 // КОНФИГ
@@ -214,19 +216,7 @@ const recentOrders = new Map();
 setInterval(() => { const n = Date.now(); for (const [k, v] of recentOrders) if (n - v.at > 120_000) recentOrders.delete(k); }, 60_000).unref();
 
 // ─── Дедупликация update_id ───
-const processedUpdates = new Map();
-const UPDATE_TTL = 10 * 60 * 1000;
-function markUpdateProcessed(updateId) {
-    if (processedUpdates.has(updateId)) return false;
-    processedUpdates.set(updateId, Date.now());
-    return true;
-}
-setInterval(() => {
-    const now = Date.now();
-    for (const [id, ts] of processedUpdates) {
-        if (now - ts > UPDATE_TTL) processedUpdates.delete(id);
-    }
-}, 60_000).unref();
+// Durable inbox is initialized with the bot below; no process-local update_id map.
 
 // ═══════════════════════════════════════════
 // ВАЛИДАЦИЯ ЗАКАЗА
@@ -379,6 +369,8 @@ async function validateOrder(raw, userId = null) {
 // ═══════════════════════════════════════════
 
 const bot = new TelegramBot(token, { polling: false });
+const telegramProcessor = createTrackedUpdateProcessor(bot);
+const telegramInbox = createTelegramUpdateInbox(require('./db').pool);
 console.log('Бот запущен (webhook mode)...');
 
 async function setupBotOnStart() {
@@ -1044,33 +1036,61 @@ app.post('/api/order', rateLimit(20, 60_000), async (req, res) => {
 // WEBHOOK
 // ═══════════════════════════════════════════
 
-app.post(WEBHOOK_PATH, (req, res) => {
+app.post(WEBHOOK_PATH, async (req, res) => {
     const secret = req.header('X-Telegram-Bot-Api-Secret-Token');
     if (!secret || !safeEq(secret, WEBHOOK_SECRET)) {
         console.warn('[WEBHOOK] 403: неверный secret');
         return res.sendStatus(403);
     }
 
-    const updateId = req.body && req.body.update_id;
-    if (typeof updateId === 'number' && !markUpdateProcessed(updateId)) {
-        console.log('[WEBHOOK] дубль update_id', updateId, '— пропущен');
-        return res.sendStatus(200);
+    const update = req.body;
+    const updateId = update && update.update_id;
+    if (!Number.isSafeInteger(updateId) || updateId <= 0) {
+        return res.status(400).json({ error: 'Invalid Telegram update' });
     }
 
+    let claim;
     try {
-        if (req.body && req.body.widget_query) {
-            // нажатие в интерактивной карточке (звёзды оценки в трекере); библиотека бота такие обновления не знает
-            const notifyQueue = require('./notify-queue').instance();
-            handleWidgetQuery(req.body.widget_query, { pool: notifyQueue.pool, db, call: (m, p) => notifyQueue.send('client', m, p) })
-                .then(r => console.log('[ВИДЖЕТ] нажатие:', r))
-                .catch(e => console.error('[ВИДЖЕТ] нажатие не обработано:', sanitizeLog(e.message)));
-        } else {
-            bot.processUpdate(req.body);
-        }
-    } catch (e) {
-        console.error('[WEBHOOK] processUpdate:', sanitizeLog(e.message));
+        claim = await telegramInbox.claim('main', updateId, update);
+    } catch (error) {
+        console.error('[WEBHOOK] inbox unavailable:', sanitizeLog(error.message));
+        return res.sendStatus(503);
     }
-    res.sendStatus(200);
+    if (claim.status === 'done') return res.sendStatus(200);
+    if (claim.status !== 'claimed') return res.sendStatus(503);
+
+    const heartbeat = setInterval(() => {
+        telegramInbox.renew('main', updateId, claim.leaseToken).then(renewed => {
+            if (!renewed) console.warn('[WEBHOOK] processing lease is no longer owned for update', updateId);
+        }).catch(error => console.error('[WEBHOOK] lease heartbeat failed:', sanitizeLog(error.message)));
+    }, 60_000);
+    heartbeat.unref?.();
+
+    try {
+        if (update.widget_query) {
+            // widget_query is not supported by node-telegram-bot-api; await its real handler.
+            const notifyQueue = require('./notify-queue').instance();
+            await handleWidgetQuery(update.widget_query, {
+                pool: notifyQueue.pool,
+                db,
+                call: (method, params) => notifyQueue.send('client', method, params)
+            });
+        } else {
+            await telegramProcessor.processUpdate(update);
+        }
+        const completed = await telegramInbox.complete('main', updateId, claim.leaseToken);
+        if (!completed) {
+            console.warn('[WEBHOOK] lease lost before completion for update', updateId);
+            return res.sendStatus(503);
+        }
+        return res.sendStatus(200);
+    } catch (error) {
+        await telegramInbox.fail('main', updateId, claim.leaseToken, error).catch(() => false);
+        console.error('[WEBHOOK] update failed:', sanitizeLog(error.message));
+        return res.sendStatus(500);
+    } finally {
+        clearInterval(heartbeat);
+    }
 });
 
 // ═══════════════════════════════════════════
@@ -1147,7 +1167,7 @@ db.init().then(async () => {
         console.log('  initData: обязателен (TTL ' + INIT_DATA_TTL_SEC + 's)');
         console.log('  Цены: ' + (TRUST_CLIENT_PRICES ? 'от клиента (!)' : 'из БД'));
         console.log('  Rate-limit /api/order: 20/min');
-        console.log('  Дедуп update_id: 10 мин');
+        console.log('  Durable Telegram update inbox: 24 часа');
         console.log('');
     });
 }).catch(e => {

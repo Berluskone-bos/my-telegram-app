@@ -21,6 +21,8 @@ const { telegramCommandPattern, isPrivateCourierMessage, isPrivateCourierCallbac
 const { getCourierAccessMessage } = require('./courier-access');
 const { validateCourierRegistration, validateCourierVehicleUpdate } = require('./courier-input-validation');
 const { createTelegramStateStore } = require('./telegram-state-store');
+const { createTelegramUpdateInbox } = require('./telegram-update-inbox');
+const { createTrackedUpdateProcessor } = require('./telegram-update-processor');
 const telegramState = createTelegramStateStore(require('./db').pool, { botName: 'courier', ttlMs: 15 * 60_000 });
 const crypto = require('crypto');
 const { validateImage, createPresignedUrl } = require('./product-image-storage');
@@ -96,6 +98,8 @@ let bot;
 if (COURIER_BOT_TOKEN) {
     bot = new TelegramBot(COURIER_BOT_TOKEN, { polling: false });
 }
+const telegramProcessor = bot ? createTrackedUpdateProcessor(bot) : null;
+const telegramInbox = bot ? createTelegramUpdateInbox(require('./db').pool) : null;
 
 // Админ-бот для обработки кнопок
 let adminBot;
@@ -1437,10 +1441,46 @@ function registerCourierRoutes(app) {
         const webhookPath = '/webhook/courier';
         const webhookUrl = (process.env.WEBHOOK_URL || 'https://gulf-bot-production.up.railway.app').replace(/\/+$/, '') + webhookPath;  // WEBHOOK_URL — это база без пути
         
-        app.post(webhookPath, verifyWebhookSecret, (req, res) => {
+        app.post(webhookPath, verifyWebhookSecret, async (req, res) => {
             // Содержимое Telegram update может включать личные данные — не пишем его в логи.
-            bot.processUpdate(req.body);
-            res.sendStatus(200);
+            const update = req.body;
+            const updateId = update && update.update_id;
+            if (!Number.isSafeInteger(updateId) || updateId <= 0) {
+                return res.status(400).json({ error: 'Invalid Telegram update' });
+            }
+
+            let claim;
+            try {
+                claim = await telegramInbox.claim('courier', updateId, update);
+            } catch (error) {
+                console.error('[COURIER WEBHOOK] inbox unavailable:', errorCode(error));
+                return res.sendStatus(503);
+            }
+            if (claim.status === 'done') return res.sendStatus(200);
+            if (claim.status !== 'claimed') return res.sendStatus(503);
+
+            const heartbeat = setInterval(() => {
+                telegramInbox.renew('courier', updateId, claim.leaseToken).then(renewed => {
+                    if (!renewed) console.warn('[COURIER WEBHOOK] processing lease is no longer owned for update', updateId);
+                }).catch(error => console.error('[COURIER WEBHOOK] lease heartbeat failed:', errorCode(error)));
+            }, 60_000);
+            heartbeat.unref?.();
+
+            try {
+                await telegramProcessor.processUpdate(update);
+                const completed = await telegramInbox.complete('courier', updateId, claim.leaseToken);
+                if (!completed) {
+                    console.warn('[COURIER WEBHOOK] lease lost before completion for update', updateId);
+                    return res.sendStatus(503);
+                }
+                return res.sendStatus(200);
+            } catch (error) {
+                await telegramInbox.fail('courier', updateId, claim.leaseToken, error).catch(() => false);
+                console.error('[COURIER WEBHOOK] update failed:', errorCode(error));
+                return res.sendStatus(500);
+            } finally {
+                clearInterval(heartbeat);
+            }
         });
 
         // Set webhook on startup
