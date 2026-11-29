@@ -237,6 +237,10 @@ test('курьерский бот: кнопки отменённого зака�
     assert.equal(await db.updateStopPhoto(routeB.route.id, routeB.stopId, 'valid-file-id', courier.id), true,
         'active courier can attach a photo to a pending stop in their own route');
     assert.equal((await pool.query('SELECT photo_file_id FROM route_stops WHERE id = $1', [routeB.stopId])).rows[0].photo_file_id, 'valid-file-id');
+    assert.equal(await db.updateStopPhoto(routeB.route.id, routeB.stopId, 'valid-file-id', courier.id), true,
+        'replaying the same photo attachment is idempotent');
+    assert.equal(await db.updateStopPhoto(routeB.route.id, routeB.stopId, 'different-file-id', courier.id), false,
+        'a concurrent different photo cannot overwrite the first committed attachment');
 
     // заказ отменили, курьер нажимает «Принять заказ» на старом сообщении
     const a = await mk('cg1');

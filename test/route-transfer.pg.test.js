@@ -72,6 +72,10 @@ test('аварийная передача: история первого кур�
 
     const firstReport = await db.recordRouteTransferRequest(initial.route.id, courierA.id, 'breakdown', 'Площадка у Тестовой улицы, 1');
     assert.equal(firstReport.status, 'requested');
+    assert.equal((await db.recordRouteTransferRequest(initial.route.id, courierA.id, 'breakdown', 'Площадка у Тестовой улицы, 1')).status, 'already_requested',
+        'повтор того же location update не создаёт вторую заявку');
+    assert.equal((await db.recordRouteTransferRequest(initial.route.id, courierA.id, 'breakdown', 'Другое место')).status, 'request_exists',
+        'параллельный другой ответ не перезаписывает уже сохранённое место передачи');
     const transferArgs = {
         sourceRouteId: initial.route.id, sourceCourierId: courierA.id, targetCourier: courierB,
         reason: 'breakdown', handoffLocation: (await db.getRouteById(initial.route.id)).transfer_handoff_location,
