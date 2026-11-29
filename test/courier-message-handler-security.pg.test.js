@@ -14,6 +14,7 @@ test('courier message handlers: чужой sender не потребляет ре
         on(event, handler) { const list = this.events.get(event) || []; list.push(handler); this.events.set(event, list); }
         once(event, handler) { this.on(event, handler); }
         onText(regex, handler) { this.textHandlers.push({ regex, handler }); }
+        processUpdate() { /* this test invokes registered handlers directly */ }
         getMe() { return Promise.resolve({ id: 2, username: 'APCourier_Bot' }); }
         setMyCommands() { return Promise.resolve(true); }
         setWebHook() { return Promise.resolve(true); }
