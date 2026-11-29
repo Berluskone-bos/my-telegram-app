@@ -497,15 +497,27 @@ class DBAdapter {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
-            const route = await client.query('SELECT id, courier_id, status, handoff_required, handoff_confirmed_at FROM delivery_routes WHERE id = $1 FOR UPDATE', [rid]);
+            const route = await client.query('SELECT id, courier_id, status, handoff_required, handoff_confirmed_at, transfer_requested_at, transfer_request_reason, transfer_handoff_location FROM delivery_routes WHERE id = $1 FOR UPDATE', [rid]);
             if (!route.rowCount) { await client.query('ROLLBACK'); return { status: 'not_found' }; }
             if (Number(route.rows[0].courier_id) !== cid) { await client.query('ROLLBACK'); return { status: 'not_assigned' }; }
             if (!['assigned', 'in_progress'].includes(route.rows[0].status)) { await client.query('ROLLBACK'); return { status: 'route_not_transferable' }; }
             const courier = await client.query('SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE', [cid]);
             if (!courier.rowCount) { await client.query('ROLLBACK'); return { status: 'courier_inactive' }; }
+            // A replay of the same handoff-location update is successful but must not overwrite
+            // the first committed request. A different concurrent answer is rejected.
+            if (route.rows[0].transfer_requested_at) {
+                const sameRequest = route.rows[0].transfer_request_reason === reason &&
+                    route.rows[0].transfer_handoff_location === location;
+                if (sameRequest) {
+                    await client.query('COMMIT');
+                    return { status: 'already_requested' };
+                }
+                await client.query('ROLLBACK');
+                return { status: 'request_exists' };
+            }
             const remaining = await client.query("SELECT 1 FROM route_stops WHERE route_id = $1 AND status IN ('pending','accepted','in_progress') LIMIT 1", [rid]);
             if (!remaining.rowCount) { await client.query('ROLLBACK'); return { status: 'nothing_to_transfer' }; }
-            await client.query('UPDATE delivery_routes SET transfer_requested_at = NOW(), transfer_request_reason = $2, transfer_handoff_location = $3 WHERE id = $1', [rid, reason, location]);
+            await client.query('UPDATE delivery_routes SET transfer_requested_at = NOW(), transfer_request_reason = $2, transfer_handoff_location = $3 WHERE id = $1 AND transfer_requested_at IS NULL', [rid, reason, location]);
             await client.query('COMMIT');
             return { status: 'requested' };
         } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
@@ -1385,15 +1397,31 @@ class DBAdapter {
                 return false;
             }
             const stop = await client.query(
-                "SELECT id FROM route_stops WHERE id = $1 AND route_id = $2 AND status = 'pending' FOR UPDATE",
+                'SELECT id, status, photo_file_id FROM route_stops WHERE id = $1 AND route_id = $2 FOR UPDATE',
                 [id, rid]);
             if (!stop.rowCount) {
                 await client.query('ROLLBACK');
                 return false;
             }
+            const requestedFileId = photoFileId.trim().slice(0, 1024);
+            // Replaying the same attachment after a successful COMMIT is idempotent,
+            // including if the stop advanced to delivered before Telegram retried.
+            if (stop.rows[0].photo_file_id) {
+                const samePhoto = stop.rows[0].photo_file_id === requestedFileId;
+                if (samePhoto) {
+                    await client.query('COMMIT');
+                    return true;
+                }
+                await client.query('ROLLBACK');
+                return false;
+            }
+            if (stop.rows[0].status !== 'pending') {
+                await client.query('ROLLBACK');
+                return false;
+            }
             const updated = await client.query(
-                "UPDATE route_stops SET photo_file_id = $3 WHERE id = $1 AND route_id = $2 AND status = 'pending' RETURNING id",
-                [id, rid, photoFileId.trim().slice(0, 1024)]);
+                "UPDATE route_stops SET photo_file_id = $3 WHERE id = $1 AND route_id = $2 AND status = 'pending' AND photo_file_id IS NULL RETURNING id",
+                [id, rid, requestedFileId]);
             await client.query('COMMIT');
             return updated.rowCount > 0;
         } catch (e) {
