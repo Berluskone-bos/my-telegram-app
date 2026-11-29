@@ -670,3 +670,18 @@
 - [ ] Пройти `widgets.pg.test.js` по конкретным отрицательным кейсам: чужой from/chat, чужой order, stale widget, повторная оценка.
 - [ ] Оценить durable Telegram update inbox / уникальный update_id в БД, если планируется несколько backend replicas или нужна replay protection после рестарта.
 - [ ] Проверить команды `/start`, `/summary`, courier message flows и все `onText`/message handlers на role/identity gates; составить полный список команд отдельно.
+
+
+### 16.5. Отрицательные handler-level тесты (29.11.2026)
+
+- PR #299 объединён: `test/admin-callback-security.pg.test.js` вызывает настоящий adminBot callback handler через fake Telegram transport и PostgreSQL. Поддельный sender не достигает `activateCourier` и `updateOrderStatus`; заказ остаётся в исходном статусе, Telegram side effects не запускаются.
+- PR #301: `test/main-telegram-handler-security.pg.test.js` отправляет updates через настоящий `/webhook/main` в реальные handlers `bot.js`. Проверяются отказ чужому `cancel_<id>`, игнорирование поддельных `payload.userId/userName`, отказ при отсутствующем sender, несовпадении private chat/from и group chat.
+- Для Web App identity helper теперь перезаписывает как `userId`, так и `userName` данными Telegram sender после проверки private chat binding. Это исключает подмену владельца и отображаемого имени через JSON.
+- Fake Telegram preload расширен только для тестов: маршрутизирует webhook update в зарегистрированный handler и не выполняет сетевые вызовы.
+- CI PR #301 на момент снимка ещё выполняется; тесты не объявлены завершёнными до зелёного CI и merge.
+
+### 16.6. Точный статус widget_query tests
+
+В `test/widgets.pg.test.js` подтверждены: оценка до доставки отклоняется; чужой sender (from/chat mismatch) отклоняется; некорректная оценка и произвольная строка игнорируются; повторная оценка не увеличивает рейтинг повторно; legacy rating не даёт оценить повторно. В текущем тесте отдельно ещё не закреплены stale message ID и специально созданная widget message, привязанная к заказу другого пользователя; эти сценарии остаются GAP для следующего этапа.
+
+Текущая дедупликация webhook `update_id` остаётся process-local Map с TTL 10 минут. Рекомендация для будущего durable inbox — сохранять ключ `bot_id + update_id` в PostgreSQL, с состояниями обработки и атомарной фиксацией результата; TTL хранения записей и восстановление незавершённых операций должны проектироваться раздельно. До отдельной реализации этот механизм не считается внедрённым.
