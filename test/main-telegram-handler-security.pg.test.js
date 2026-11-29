@@ -39,7 +39,8 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
     assert.ok(order && order.id);
     assert.equal(await db.updateOrderStatus(order.id, 'CONFIRMED'), true);
 
-    const port = 39100 + Math.floor(Math.random() * 500);
+    // Ask the OS for an unused ephemeral port; random fixed ranges can collide with other test workers.
+    const port = 0;
     const token = '1:telegram-handler-test';
     const secret = 's'.repeat(32);
     const child = spawn(process.execPath, ['-r', path.join(__dirname, 'fake-telegram-preload.js'), path.join(__dirname, '..', 'bot', 'bot.js')], {
@@ -70,10 +71,12 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
         await pool.end();
     });
 
-    const base = `http://127.0.0.1:${port}`;
+    let base = null;
     for (let i = 0; i < 80; i++) {
+        const boundPort = /Веб-сервер: http:\/\/localhost:(\d+)/.exec(log)?.[1];
+        if (boundPort) base = `http://127.0.0.1:${boundPort}`;
         try {
-            if ((await fetch(base + '/health')).status < 500) break;
+            if (base && (await fetch(base + '/health')).status < 500) break;
         } catch { /* сервер ещё запускается */ }
         await new Promise(resolve => setTimeout(resolve, 250));
         if (i === 79) assert.fail('сервер не запустился:\n' + log.slice(-2000));
