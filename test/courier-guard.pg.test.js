@@ -52,6 +52,8 @@ test('курьерский бот: кнопки отменённого зака�
     const A = require('../bot/db-adapter');
     const db = typeof A === 'function' ? new A(pool) : (A.default || A);
     await initDB();
+    // Persistent state is shared across test processes; isolate the fixed fixture identity.
+    await pool.query("DELETE FROM telegram_bot_states WHERE bot_name = 'courier' AND (chat_id = 900002 OR user_id = 900002)");
 
     // Регистрация курьера и outbox-заявка должны коммититься вместе.
     const testTelegramBase = 900000000000 + (Date.now() % 1000000000);
@@ -116,6 +118,7 @@ test('курьерский бот: кнопки отменённого зака�
         'самообслуживание не может менять административный флаг активности');
     assert.equal((await pool.query('SELECT is_active FROM couriers WHERE id = $1', [courier.id])).rows[0].is_active, true);
     t.after(async () => {
+        await pool.query("DELETE FROM telegram_bot_states WHERE bot_name = 'courier' AND (chat_id = 900002 OR user_id = 900002)");
         await pool.query('DELETE FROM notification_outbox');
         await pool.query('DELETE FROM route_stops'); await pool.query('DELETE FROM delivery_routes');
         await pool.query("DELETE FROM orders WHERE order_number LIKE 'AP-cg%'");
