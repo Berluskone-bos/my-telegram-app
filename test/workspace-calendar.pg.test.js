@@ -97,8 +97,13 @@ test('рабочий календарь: задачи видны назначе�
     }
     const operatorTask = await createItem(manager.cookie, {
         kind: 'task', title: 'Подготовить отгрузку', dueAt,
-        assignedTo: operator.id, companyVisible: false, priority: 'high'
+        assignedTo: operator.id, companyVisible: false, priority: 'high',
+        // Клиентское поле created_by не должно подменять фактического автора.
+        created_by: warehouse.id
     });
+    const creatorRow = await pool.query('SELECT created_by FROM workspace_items WHERE id = $1', [operatorTask.id]);
+    assert.equal(Number(creatorRow.rows[0].created_by), Number(manager.id),
+        'workspace item creator must come from the authenticated manager session, not request payload');
     const warehouseTask = await createItem(adminCookie, {
         kind: 'task', title: 'Проверить остатки', dueAt,
         assignedTo: warehouse.id, companyVisible: false
@@ -151,6 +156,32 @@ test('рабочий календарь: задачи видны назначе�
         method: 'PATCH', body: JSON.stringify({ status: 'done' })
     });
     assert.equal(otherTaskUpdate.status, 404, 'employee cannot update another employee task');
+
+    // Self-service is strictly status-only: extra fields must not be partially applied.
+    const forbiddenExtraFieldUpdate = await request('/api/admin/workspace/items/' + operatorTask.id, operator.cookie, {
+        method: 'PATCH', body: JSON.stringify({ status: 'done', assignedTo: warehouse.id })
+    });
+    assert.equal(forbiddenExtraFieldUpdate.status, 403, 'employee cannot reassign a task while changing its status');
+    const protectedTask = await pool.query(
+        'SELECT status, assigned_to FROM workspace_items WHERE id = $1', [operatorTask.id]);
+    assert.equal(protectedTask.rows[0].status, 'in_progress');
+    assert.equal(Number(protectedTask.rows[0].assigned_to), Number(operator.id),
+        'rejected self-update must not change task assignment');
+
+    // A user cannot use the self-update route to mutate a company-wide meeting.
+    const nonTaskUpdate = await request('/api/admin/workspace/items/' + meeting.id, operator.cookie, {
+        method: 'PATCH', body: JSON.stringify({ status: 'done' })
+    });
+    assert.equal(nonTaskUpdate.status, 404, 'self-update only targets the authenticated employee task');
+
+    // Deletion/cancellation is a manager capability, even for the employee's own task.
+    const forbiddenDelete = await request('/api/admin/workspace/items/' + operatorTask.id, operator.cookie, {
+        method: 'DELETE'
+    });
+    assert.equal(forbiddenDelete.status, 403, 'employee cannot cancel a workspace item');
+    const afterForbiddenDelete = await pool.query('SELECT status FROM workspace_items WHERE id = $1', [operatorTask.id]);
+    assert.equal(afterForbiddenDelete.rows[0].status, 'in_progress',
+        'forbidden cancellation must leave the task unchanged');
 
     const forbiddenCreate = await request('/api/admin/workspace/items', operator.cookie, {
         method: 'POST', body: JSON.stringify({
