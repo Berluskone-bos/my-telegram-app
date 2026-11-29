@@ -21,7 +21,7 @@ function createTelegramUpdateInbox(pool, {
         if (typeof botName !== 'string' || !/^[a-z0-9_-]{1,32}$/i.test(botName)) {
             throw new TypeError('botName must be a short stable identifier');
         }
-        if (updateId === null || updateId === undefined || !/^\\d{1,20}$/.test(String(updateId))) {
+        if (updateId === null || updateId === undefined || !/^[1-9]\d{0,19}$/.test(String(updateId))) {
             throw new TypeError('updateId must be a positive Telegram update identifier');
         }
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
