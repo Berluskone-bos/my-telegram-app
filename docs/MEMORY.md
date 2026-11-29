@@ -1301,3 +1301,11 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Registration handler checks minimum line count, but explicit application-level format/length validation for name/phone/vehicle is not evident; add validation and negative tests.
 - Conversation stores are process-local with 15-minute TTL; loss on restart / no cross-replica sharing is a resilience limitation, not an authorization bypass.
 - Полная карта и статусы: docs/API_DB_SECURITY_INVENTORY.md, раздел 16.7.
+
+
+## 29.11.2026 — courier input validation
+- Добавлен bot/courier-input-validation.js; проверки выполняются до вызова DB adapter.
+- Регистрация принимает только 2–3 поля, валидирует длину и символы; изменение профиля валидирует транспорт и номер.
+- Поля пользовательской заявки экранируются перед вставкой в HTML-уведомление администратора.
+- Добавлены unit tests для корректного ввода, длины, phone digit count, управляющих/HTML-подобных символов.
+- Conversation stores остаются process-local с TTL 15 минут; это resilience limitation, которую нужно пересмотреть до multi-replica.
