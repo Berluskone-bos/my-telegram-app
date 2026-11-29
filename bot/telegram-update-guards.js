@@ -1,0 +1,28 @@
+'use strict';
+
+// Telegram callback authorization and Web App identity binding.
+// Telegram sender identity is trusted only in a private chat bound to that sender.
+function isTrustedAdminSender(query, adminChatId) {
+    return Boolean(
+        adminChatId &&
+        query &&
+        query.from &&
+        query.from.id !== undefined &&
+        String(query.from.id) === String(adminChatId)
+    );
+}
+
+function bindWebAppOrderIdentity(payload, msg) {
+    const senderId = msg && msg.from && msg.from.id;
+    const chat = msg && msg.chat;
+    if (!Number.isSafeInteger(senderId) || senderId <= 0) return null;
+    if (!chat || chat.type !== 'private' || String(chat.id) !== String(senderId)) return null;
+
+    const bound = { ...(payload || {}), userId: senderId };
+    if (!bound.userName) {
+        bound.userName = [msg.from.first_name, msg.from.last_name].filter(Boolean).join(' ');
+    }
+    return bound;
+}
+
+module.exports = { isTrustedAdminSender, bindWebAppOrderIdentity };
