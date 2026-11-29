@@ -1290,3 +1290,14 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - В ходе тестирования найдено и исправляется доверие к userName из Web App JSON: bindWebAppOrderIdentity должен брать и userId, и userName из проверенного Telegram sender. Обновлён unit-test контракт.
 - В widgets.pg.test.js уже покрыты чужой from/chat, оценка до доставки, malformed rating и duplicate rating; stale widget message и widget-to-foreign-order binding остаются отдельными тестами.
 - Дедупликация webhook update_id сейчас process-local Map TTL 10 минут. Durable PostgreSQL inbox — проектное предложение, ещё не реализовано; срок хранения обработанных ключей нужно отличать от механизма recovery для processing/failed.
+
+
+## 29.11.2026 — Telegram message handler inventory
+- После merge PR #302 (main commit b1b97cae2866dca9c257cdd11e5cd2ebe46cff50) выполнена статическая инвентаризация main/admin/courier bot commands, message/photo handlers и conversation state.
+- Main bot public commands отвечают статическим текстом и ссылкой на Mini App; заказные данные через них не выдаются. Web App identity закреплена за Telegram sender в PR #301.
+- Admin bot /summary ограничен trusted admin и отправляет сводку в настроенный ADMIN_CHAT_ID; admin callbacks закрыты handler-level tests PR #299.
+- Courier bot commands/message/photo принимают только private chat с chat.id = from.id; data routes выдаются активному курьеру через scoped reads. Registration creates inactive courier; profile update has expected Telegram ID and field allowlist; photo order binding and delayed reason re-check route owner.
+- Найден command matching hardening GAP: courier onText regex are not anchored to the entire message. Это не IDOR, но позволяет подстрочным совпадениям вызвать команду; запланированы anchored patterns + tests.
+- Registration handler checks minimum line count, but explicit application-level format/length validation for name/phone/vehicle is not evident; add validation and negative tests.
+- Conversation stores are process-local with 15-minute TTL; loss on restart / no cross-replica sharing is a resilience limitation, not an authorization bypass.
+- Полная карта и статусы: docs/API_DB_SECURITY_INVENTORY.md, раздел 16.7.
