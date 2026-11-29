@@ -1,0 +1,179 @@
+'use strict';
+// Handler-level Telegram security tests for the main bot.
+// Requires TEST_DATABASE_URL and dispatches real webhook updates into bot.js handlers.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const DB = require('./test-db').testDatabaseUrl();
+const skip = DB ? false : 'нет TEST_DATABASE_URL';
+
+test('main Telegram bot: чужой cancel отклонён; Web App owner берётся только из private sender', { skip }, async (t) => {
+    process.env.DATABASE_URL = DB;
+    const { pool, initDB } = require('../bot/db');
+    const db = require('../bot/db-adapter');
+    await initDB();
+
+    const suffix = Date.now();
+    const productId = (await pool.query(
+        "INSERT INTO products(name, price, active, stock) VALUES ($1, 700, true, 100) RETURNING id",
+        [`TG-handler-${suffix}`]
+    )).rows[0].id;
+    const order = await db.createOrder({
+        order_number: `AP-TG-cancel-${suffix}`,
+        user_id: 777101,
+        user_name: 'Клиент',
+        name: 'Тест',
+        phone: '1',
+        address: 'Санкт-Петербург, тестовый адрес',
+        zone: 'spb',
+        city: 'Санкт-Петербург',
+        street: 'Тестовая',
+        house: '1',
+        items: [],
+        subtotal: 100,
+        total: 100,
+        idempotency_key: `tg_cancel_${suffix}`
+    });
+    assert.ok(order && order.id);
+    assert.equal(await db.updateOrderStatus(order.id, 'CONFIRMED'), true);
+
+    const port = 39100 + Math.floor(Math.random() * 500);
+    const token = '1:telegram-handler-test';
+    const secret = 's'.repeat(32);
+    const child = spawn(process.execPath, ['-r', path.join(__dirname, 'fake-telegram-preload.js'), path.join(__dirname, '..', 'bot', 'bot.js')], {
+        env: {
+            ...process.env,
+            PORT: String(port),
+            DATABASE_URL: DB,
+            BOT_TOKEN: token,
+            WEB_APP_URL: 'https://x.y',
+            WEBHOOK_URL: 'https://x.y',
+            WEBHOOK_SECRET: secret,
+            ADMIN_CHAT_ID: '4242',
+            ADMIN_BOT_TOKEN: '',
+            OUTBOX_DISABLED: '1',
+            NODE_ENV: 'test'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+    let log = '';
+    child.stdout.on('data', d => log += d);
+    child.stderr.on('data', d => log += d);
+    t.after(async () => {
+        child.kill();
+        await pool.query("DELETE FROM notification_outbox WHERE payload::text LIKE $1", [`%777005%`]);
+        await pool.query("DELETE FROM widget_messages WHERE ref LIKE $1", [`%TG-webapp-${suffix}%`]);
+        await pool.query('DELETE FROM orders WHERE id = $1 OR user_id IN (777005, 777006, 777007, 777008)', [order.id]);
+        await pool.query('DELETE FROM products WHERE id = $1', [productId]);
+        await pool.end();
+    });
+
+    const base = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 80; i++) {
+        try {
+            if ((await fetch(base + '/health')).status < 500) break;
+        } catch { /* сервер ещё запускается */ }
+        await new Promise(resolve => setTimeout(resolve, 250));
+        if (i === 79) assert.fail('сервер не запустился:\n' + log.slice(-2000));
+    }
+
+    async function sendUpdate(update) {
+        const response = await fetch(base + '/webhook/main', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': secret },
+            body: JSON.stringify(update)
+        });
+        assert.equal(response.status, 200);
+    }
+    async function waitFor(fn, message) {
+        for (let i = 0; i < 40; i++) {
+            const value = await fn();
+            if (value) return value;
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        assert.fail(message + '\n' + log.slice(-2000));
+    }
+
+    // Поддельный sender не должен отменить заказ даже при валидном callback_data.
+    await sendUpdate({
+        update_id: 910001,
+        callback_query: {
+            id: 'foreign-cancel',
+            data: `cancel_${order.id}`,
+            from: { id: 9999 },
+            message: { message_id: 10, chat: { id: 4242, type: 'private' } }
+        }
+    });
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const unchanged = (await pool.query('SELECT status FROM orders WHERE id = $1', [order.id])).rows[0];
+    assert.equal(unchanged.status, 'CONFIRMED', 'чужой callback не меняет статус заказа');
+
+    const payload = {
+        type: 'order',
+        userId: 999999,
+        userName: 'Поддельное имя',
+        items: [{ productId, qty: 1 }],
+        phone: '+79991112233',
+        address: 'Санкт-Петербург, ул. Тестовая, д. 5',
+        city: 'Санкт-Петербург',
+        street: 'Тестовая',
+        house: '5',
+        zone: 'spb',
+        deliveryType: 'pickup',
+        payment: 'cash'
+    };
+    const before = Number((await pool.query(
+        'SELECT COUNT(*)::int AS n FROM orders WHERE user_id IN (777005, 777006, 777007, 777008)'
+    )).rows[0].n);
+
+    // Валидный private message: userId и userName из JSON игнорируются.
+    await sendUpdate({
+        update_id: 910002,
+        message: {
+            message_id: 20,
+            from: { id: 777005, first_name: 'Доверенный', last_name: 'Клиент' },
+            chat: { id: 777005, type: 'private' },
+            web_app_data: { data: JSON.stringify(payload) }
+        }
+    });
+    const created = await waitFor(async () => (await pool.query(
+        "SELECT id, user_id, user_name FROM orders WHERE user_id = 777005 AND order_number NOT LIKE 'AP-TG-cancel-%' ORDER BY id DESC LIMIT 1"
+    )).rows[0], 'заказ от доверенного Web App sender не создан');
+    assert.equal(String(created.user_id), '777005', 'владелец взят из msg.from.id');
+    assert.equal(created.user_name, 'Доверенный Клиент', 'имя взято из Telegram sender, не из JSON payload');
+
+    // Нет sender, несовпадающий private chat и group chat не должны создавать заказ.
+    await sendUpdate({
+        update_id: 910003,
+        message: {
+            message_id: 21,
+            chat: { id: 777006, type: 'private' },
+            web_app_data: { data: JSON.stringify(payload) }
+        }
+    });
+    await sendUpdate({
+        update_id: 910004,
+        message: {
+            message_id: 22,
+            from: { id: 777007, first_name: 'Mismatch' },
+            chat: { id: 777006, type: 'private' },
+            web_app_data: { data: JSON.stringify(payload) }
+        }
+    });
+    await sendUpdate({
+        update_id: 910005,
+        message: {
+            message_id: 23,
+            from: { id: 777008, first_name: 'Group' },
+            chat: { id: -100777008, type: 'group' },
+            web_app_data: { data: JSON.stringify(payload) }
+        }
+    });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const after = Number((await pool.query(
+        'SELECT COUNT(*)::int AS n FROM orders WHERE user_id IN (777005, 777006, 777007, 777008)'
+    )).rows[0].n);
+    assert.equal(after, before + 1, 'из четырёх Web App updates создан только один допустимый заказ');
+});
