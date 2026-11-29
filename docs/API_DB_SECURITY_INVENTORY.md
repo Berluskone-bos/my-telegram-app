@@ -527,3 +527,60 @@
 - `getProductById`: проверенный public order flow использует запись только внутри server-side validateOrder для чтения price/name/volume и формирует cleanItems; raw DB row не отправляется клиенту. Не использовать этот метод напрямую в public JSON response.
 - `getCouriers`: `/api/admin/couriers` явно исключает activation_token и Telegram ID; `/api/couriers` и route responses проходят role filters. Остаётся проверить assertions для всех ролей и внутренних consumers.
 - `getCourierByTelegramId`: DB method возвращает неактивные/архивные записи; route-scoped SQL и `requireActiveCourier`/getCourierAccessMessage проверяют доступ в разных ветках. Полный отрицательный тест на archived + is_active edge case ещё нужен.
+
+
+## 14. Прямые SQL-операции вне DB adapter — первый проход
+
+Снимок исходников: main commit `ee000eae73fec828ab462466e66403b2f4fab49c` (после merge PR #295).
+Проверены прямые `pool.query` / `client.query` в активных runtime-модулях: `outbox.js`, `partsapi-cache.js`, `admin-dashboard.js`, `workspace-calendar.js`, `admin-auth.js`, `oil-routes.js`, `cancel-flow.js`, `tracker.js`, `courier-bot.js`. Тестовые фикстуры и архивные файлы не рассматриваются как runtime API. Это первый проход, не исчерпывающий AST-реестр всех SQL-вызовов.
+
+### 14.1 Публичные/справочные SQL операции
+
+| Файл / операция | Доступ | Данные и scope | Предварительная оценка |
+|---|---|---|---|
+| `oil-routes.js:25-29` — VIN / makes / models / cars / by-car | Публичные GET + rate limit | Каталог автомобилей и рекомендации масел; не содержит персональных записей пользователей | NOT_APPLICABLE к IDOR; проверить rate-limit abuse, VIN privacy/logging и ограничение ответа |
+| `partsapi-cache.js` — `api_cache`, `api_request_log`, `vehicles`, `vin_lookup`, `vehicle_*` | Внутренний сервис, вызывается oil catalog routes | Cache key параметризован; VIN lookup по VIN; данные каталога внешнего PartsAPI | STATIC_REVIEWED для SQL injection (параметры); проверить enumeration/retention VIN и объём ответа |
+| `oil-routes.js:33-67` — product approvals | `verifyAdmin` + `settings.manage` | SELECT/UPDATE product_approvals по product_id; PUT блокирует родительский product FOR UPDATE и заменяет approvals транзакционно | STATIC_REVIEWED; добавить RBAC negative tests для обеих операций |
+
+### 14.2 Административные SQL операции
+
+| Файл / операция | Gate | Scope / минимизация | Предварительная оценка |
+|---|---|---|---|
+| `admin-dashboard.js:18-109` | `verifyAdmin` + `dashboard.view` | Сводка и последние заказы; customerName удаляется без `customers.view`, total — без `sales.view`; складские поля — только при inventory/products permission | STATIC_REVIEWED; проверить роль-тестами каждое поле и комбинации permissions |
+| `workspace-calendar.js:95-103` staff | `verifyAdmin` + `workspace.manage` | Только активные сотрудники: id/display_name/role | STATIC_REVIEWED |
+| `workspace-calendar.js:108-205` calendar | `verifyAdmin` + `workspace.view` | workspace_items фильтруются: manager видит всё, остальные — назначенные им задачи и company_visible события; amount становится NULL без `sales.view` | STATIC_REVIEWED для workspace item scope. GAP: агрегаты stock_movements и складские метрики выдаются всем с workspace.view без явной проверки inventory.view; решить, должны ли они быть скрыты/обнулены по permission |
+| `workspace-calendar.js:209-254` create | `verifyAdmin` + `workspace.manage` | created_by берётся из req.admin.userId; assignedTo проверяется на существующего активного сотрудника; транзакция | STATIC_REVIEWED; нужен negative test на spoof created_by/assignedTo |
+| `workspace-calendar.js:255-309` patch | `verifyAdmin`; manager требует workspace.manage, иначе только workspace.update_self + единственное поле status + WHERE id AND kind='task' AND assigned_to=req.admin.userId | SELF UPDATE имеет owner predicate; manager update — глобальный scope по ID, разрешён только менеджеру | STATIC_REVIEWED; добавить тесты чужой задачи, попытки изменить assignedTo/kind/status |
+| `workspace-calendar.js:311+` delete | `verifyAdmin` + `workspace.manage` | soft cancel по item ID | STATIC_REVIEWED; negative role/ID tests |
+| `admin-auth.js` login/session/staff | Login публичный с throttling/password verification; остальные admin routes — verifyAdmin + соответствующие staff.manage | Sessions привязаны к staff_user_id; обновление роли/активности блокирует таблицу и отзывает сессии; self-demotion и отключение последнего admin запрещены | STATIC_REVIEWED по коду; нужны негативные тесты на чужую сессию, роль и staff ID |
+| `courier-bot.js` system-status/outbox retry | `settings.manage` | Outbox retry выбирает только failed row по ID; системная статистика агрегирована | STATIC_REVIEWED; проверить retry чужого/неподходящего сообщения и недоступность для низших ролей |
+
+### 14.3 Внутренние транзакции / фоновые операции
+
+| Файл / операция | Источник доверия | Scope / оценка |
+|---|---|---|
+| `outbox.js` resolve/edit stop message | Только внутренний notification worker; stop ID приходит из сохранённой outbox row, не из HTTP запроса | SQL SELECT/UPDATE по stop ID без owner predicate допустим только при доказанном запрете внешнего создания/изменения outbox payload. GAP: проверить все enqueue callsites, retry API и payload integrity; запретить произвольный edit_stop_id/payload для обычных ролей |
+| `cancel-flow.js` queueCancelNotices | Внутренний вызов внутри транзакции смены статуса заказа | Выборка остановок по order_number из server-side order; изменения маршрута и уведомления производны от отмены заказа. `checkStopActive(pool, stopId)` сам по себе не проверяет owner, но в courier callback вызывается после route ownership gate. STATIC_REVIEWED при сохранении этого порядка |
+| `tracker.js` widget rating | Telegram widget_query | Сверяет from.id с chat.id, widget по chat/message, owner заказа по user_id и доставленный статус; затем DB повторно проверяет owner в rateCourierForOrder | STATIC_REVIEWED; GAP: отдельные негативные tests чужой chat/from, чужой order, stale widget и повторная оценка |
+| `courier-bot.js:142` order lookup | Внутренний обработчик курьерского чата | SELECT order id по order_number; использовать только после проверки, что номер относится к маршруту текущего курьера | GAP: проверить локальный контекст вызова и наличие ownership gate до выдачи/действия |
+| `courier-bot.js:1444-1478` system status | `verifyAdmin` + `settings.manage` | Только диагностические агрегаты/последние ошибки outbox; может содержать текст last_error | GAP: проверить редактирование/маскирование чувствительных данных в last_error и ограничение доступа |
+| `admin-auth.js` cleanup и `partsapi-cache.js` cache writes | Фоновые задачи/внутренние сервисы | Удаление старых логов/сессий и обновление cache tables | NOT_APPLICABLE к IDOR; проверить ограничение доступа к запуску этих функций и retention policy |
+
+### 14.4 Подтверждённые находки и задачи
+
+Подтверждено чтением кода:
+- В runtime найдено несколько прямых SQL-поверхностей вне DB adapter; их нельзя исключать из общего реестра.
+- Публичные oil endpoints работают со справочником автомобилей/масел, а не с заказами/профилями.
+- Calendar self-update ограничивает UPDATE одновременно по item ID, kind='task' и assigned_to текущего сотрудника; остальные поля не принимаются.
+- Calendar list ограничивает персональные workspace items по назначению/видимости; сумма скрывается без sales.view.
+- Tracker rating проверяет Telegram sender/chat, message binding, owner заказа и delivered status; rateCourierForOrder повторяет owner check в DB.
+- Outbox worker выполняет SQL по stop ID из внутренней очереди; безопасность зависит от доверенности producer'ов очереди.
+
+Открытые GAP:
+1. Проверить роль workspace.view без inventory.view: не должны ли stock movements / qtyOut / qtyIn быть скрыты.
+2. Добавить RBAC negative tests для product approvals, dashboard projections, workspace endpoints и admin staff/session endpoints.
+3. Проследить все producer'ы notification_outbox: кто может задать edit_stop_id, edit_ref, payload и target chat; retry endpoint не должен позволять менять адресата/содержимое.
+4. Проверить контекст `courier-bot.js:142`: order_number lookup должен происходить только после проверки, что заказ входит в маршрут текущего курьера.
+5. Проверить маскирование `notification_outbox.last_error` в system-status и логах.
+6. Добавить отрицательные widget tests: чужой from/chat, чужой order, stale widget, повторная оценка.
+7. Подтвердить полный перечень прямых SQL вызовов автоматическим AST/grep scan по runtime каталогу; текущий перечень — первый проход.
