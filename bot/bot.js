@@ -1059,6 +1059,13 @@ app.post(WEBHOOK_PATH, async (req, res) => {
     if (claim.status === 'done') return res.sendStatus(200);
     if (claim.status !== 'claimed') return res.sendStatus(503);
 
+    const heartbeat = setInterval(() => {
+        telegramInbox.renew('main', updateId, claim.leaseToken).then(renewed => {
+            if (!renewed) console.warn('[WEBHOOK] processing lease is no longer owned for update', updateId);
+        }).catch(error => console.error('[WEBHOOK] lease heartbeat failed:', sanitizeLog(error.message)););
+    }, 60_000);
+    heartbeat.unref?.();
+
     try {
         if (update.widget_query) {
             // widget_query is not supported by node-telegram-bot-api; await its real handler.
@@ -1081,6 +1088,8 @@ app.post(WEBHOOK_PATH, async (req, res) => {
         await telegramInbox.fail('main', updateId, claim.leaseToken, error).catch(() => false);
         console.error('[WEBHOOK] update failed:', sanitizeLog(error.message));
         return res.sendStatus(500);
+    } finally {
+        clearInterval(heartbeat);
     }
 });
 
