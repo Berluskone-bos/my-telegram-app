@@ -1497,9 +1497,9 @@
 - [x] Составить список команд основного, admin и courier ботов, message/photo handlers и state flows.
 - [x] Проверить private chat sender binding, active courier gate, owner-scoped route reads и повторную проверку delayed reason/photo operations.
 - [x] Подтвердить, что регистрация курьера создаёт неактивную запись и требует admin approval; createCourier + admin outbox атомарны.
-- [ ] Ужесточить courier command regex: полное совпадение команды и optional @botname; добавить negative tests для подстрок/похожих команд.
-- [ ] Добавить прикладную валидацию имени, телефона и транспорта при регистрации.
+- [x] PR #303: строгие шаблоны courier command с optional @botname и негативные unit tests.
+- [x] Прикладная валидация имени, телефона, транспорта и госномера; HTML-экранирование пользовательских полей в уведомлении администратору.
 - [ ] При необходимости добавить handler-level negative tests для чужого sender в registration/profile/photo flows.
 - [ ] Durable conversation state рассматривать отдельно от IDOR: сейчас stores in-memory, TTL 15 минут; вернуть к задаче перед multi-replica.
 
-Подробности: docs/API_DB_SECURITY_INVENTORY.md, раздел 16.7.
+Подробности: docs/API_DB_SECURITY_INVENTORY.md, разделы 16.7–16.8.
