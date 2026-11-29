@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+    telegramCommandPattern,
     isPrivateCourierMessage,
     isPrivateCourierCallback,
     isSameTelegramSender
@@ -29,4 +30,18 @@ test('ответ на регистрацию, смену транспорта и
     assert.equal(isSameTelegramSender({ from: { id: 456 } }, original), false);
     assert.equal(isSameTelegramSender({ from: { id: '123' } }, original), true);
     assert.equal(isSameTelegramSender({}, original), false);
+});
+
+test('курьерские команды распознаются только как отдельная команда Telegram', () => {
+    const today = telegramCommandPattern('today');
+    assert.equal(today.test('/today'), true);
+    assert.equal(today.test('/today@APCourier_Bot'), true);
+    assert.equal(today.test('/today подробности'), true);
+    assert.equal(today.test('текст /today'), false);
+    assert.equal(today.test('/todayfoo'), false);
+    assert.equal(today.test('/today_extra'), false);
+    assert.equal(today.test('/today@APCourier_BotExtra'), true);
+    assert.equal(telegramCommandPattern('car').test('/carpet'), false);
+    assert.equal(telegramCommandPattern('start').test('/startsomething'), false);
+    assert.throws(() => telegramCommandPattern('today.*'), /Invalid Telegram command/);
 });
