@@ -496,7 +496,7 @@
 Открытые GAP:
 1. Для всех callsites `getCourierByTelegramId` доказать проверку active/archive до любого действия; сам метод возвращает и архивные/неактивные записи.
 2. Проверить все вызовы `getRouteById`: метод не ограничивает courier ownership и возвращает PII маршрута.
-3. Проверить все прямые вызовы `getProductById`: метод возвращает `SELECT *`, в отличие от allowlisted `getPublicCatalog`.
+3. `getProductById` в проверенном callsite используется серверным валидатором заказа только для получения цены/имени/объёма и не возвращается клиенту целиком; оставить отдельную проверку, что все будущие callers не сериализуют raw row.
 4. Проверить `getCouriers`/широкие admin выборки: activation_token, Telegram IDs, телефоны и role-based response filters.
 5. Проверить `createCourier`, `deleteAllOrders` и все методы без actor аргумента на невозможность вызова из неавторизованного контекста.
 6. Подтвердить owner SQL внутри `rateCourierForOrder` и добавить тест с чужим Telegram user/widget.
@@ -520,3 +520,10 @@
 - Если одновременно `NODE_ENV=production` и `TRUST_CLIENT_PRICES=true`, процесс завершает запуск с SECURITY error.
 - В обычном режиме цена/имя/объём товара берутся через `getProductById(productId)` из PostgreSQL; входная цена клиента не используется.
 - Статус: STATIC_REVIEWED; отдельный тест на production fail-fast ещё не найден и остаётся GAP.
+
+
+Уточнение по callsites широких методов:
+- `getRouteById`: проверенные callsites — admin transfer/optimize endpoints под `verifyAdmin` + permission; courier handoff callback вызывает метод только после успешного `confirmRouteHandoff`, который проверяет expectedCourierId и route ownership. В проверенных callsites не найдено прямого неограниченного чтения маршрута курьером, но сам метод остаётся unscoped helper.
+- `getProductById`: проверенный public order flow использует запись только внутри server-side validateOrder для чтения price/name/volume и формирует cleanItems; raw DB row не отправляется клиенту. Не использовать этот метод напрямую в public JSON response.
+- `getCouriers`: `/api/admin/couriers` явно исключает activation_token и Telegram ID; `/api/couriers` и route responses проходят role filters. Остаётся проверить assertions для всех ролей и внутренних consumers.
+- `getCourierByTelegramId`: DB method возвращает неактивные/архивные записи; route-scoped SQL и `requireActiveCourier`/getCourierAccessMessage проверяют доступ в разных ветках. Полный отрицательный тест на archived + is_active edge case ещё нужен.
