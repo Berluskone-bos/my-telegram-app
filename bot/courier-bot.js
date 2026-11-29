@@ -19,6 +19,7 @@ const { filterOrderListItem, filterOrderDetails } = require('./admin-order-visib
 const { filterCouriersForRole, filterRoutesForRole, filterRouteForRole } = require('./admin-dispatch-visibility');
 const { telegramCommandPattern, isPrivateCourierMessage, isPrivateCourierCallback } = require('./courier-chat-guard');
 const { getCourierAccessMessage } = require('./courier-access');
+const { validateCourierRegistration, validateCourierVehicleUpdate } = require('./courier-input-validation');
 const { createConversationStore } = require('./courier-conversations');
 const courierConversations = createConversationStore({ ttlMs: 15 * 60_000 });
 const crypto = require('crypto');
@@ -1283,8 +1284,15 @@ if (bot) {
             }
             if (conversation.type === 'registration') {
                 const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
-                if (lines.length < 2) {
-                    await bot.sendMessage(chatId, 'Нужно указать минимум имя и телефон. Отправьте данные ещё раз или начните заново командой /start.');
+                if (lines.length < 2 || lines.length > 3) {
+                    await bot.sendMessage(chatId, 'Укажите данные в 2–3 строках: имя, телефон и (необязательно) транспорт. Попробуйте ещё раз или начните заново командой /start.');
+                    courierConversations.set(chatId, telegramId, 'registration', conversation.payload);
+                    return;
+                }
+                const vehicleType = lines[2] || 'легковая';
+                const validationError = validateCourierRegistration({ name: lines[0], phone: lines[1], vehicleType });
+                if (validationError) {
+                    await bot.sendMessage(chatId, validationError + '\nПроверьте данные и отправьте заявку ещё раз.');
                     courierConversations.set(chatId, telegramId, 'registration', conversation.payload);
                     return;
                 }
@@ -1293,12 +1301,12 @@ if (bot) {
                     await db.createCourier({
                         name: lines[0], phone: lines[1], telegram_id: telegramId,
                         telegram_user: conversation.payload.username || '',
-                        vehicle_type: lines[2] || 'легковая', zones: ['spb'],
+                        vehicle_type: vehicleType, zones: ['spb'],
                         is_active: false, activation_token: activationToken,
                         max_orders: 10, rating: 0, rating_count: 0
                     }, {
                         afterCreate: async ({ client, courier: created }) => {
-                            const regText = `[КУРЬЕР] Заявка: ${created.name} (@${conversation.payload.username || '-'})\nТел: ${created.phone}\nТранспорт: ${created.vehicle_type}\nАккаунт НЕ активен до подтверждения.`;
+                            const regText = `[КУРЬЕР] Заявка: ${escapeHtml(created.name)} (@${escapeHtml(conversation.payload.username || '-')})\nТел: ${escapeHtml(created.phone)}\nТранспорт: ${escapeHtml(created.vehicle_type)}\nАккаунт НЕ активен до подтверждения.`;
                             const activationButtons = adminBot && ADMIN_CHAT_ID
                                 ? [[{ text: 'Активировать курьера', callback_data: `activate_courier_${created.id}_${activationToken}` }]]
                                 : null;
@@ -1314,8 +1322,15 @@ if (bot) {
             }
             if (conversation.type === 'car') {
                 const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
-                if (!lines.length) {
-                    await bot.sendMessage(chatId, 'Укажите тип транспорта. Повторите команду /car.');
+                if (!lines.length || lines.length > 2) {
+                    await bot.sendMessage(chatId, 'Укажите тип транспорта и (необязательно) регистрационный номер. Повторите команду /car.');
+                    courierConversations.set(chatId, telegramId, 'car', conversation.payload);
+                    return;
+                }
+                const validationError = validateCourierVehicleUpdate({ vehicleType: lines[0], licensePlate: lines[1] });
+                if (validationError) {
+                    await bot.sendMessage(chatId, validationError + '\nПроверьте данные и отправьте ещё раз.');
+                    courierConversations.set(chatId, telegramId, 'car', conversation.payload);
                     return;
                 }
                 const updates = { vehicle_type: lines[0] };
