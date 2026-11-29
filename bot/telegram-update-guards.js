@@ -19,9 +19,8 @@ function bindWebAppOrderIdentity(payload, msg) {
     if (!chat || chat.type !== 'private' || String(chat.id) !== String(senderId)) return null;
 
     const bound = { ...(payload || {}), userId: senderId };
-    if (!bound.userName) {
-        bound.userName = [msg.from.first_name, msg.from.last_name].filter(Boolean).join(' ');
-    }
+    const senderName = [msg.from.first_name, msg.from.last_name].filter(Boolean).join(' ');
+    if (senderName) bound.userName = senderName;
     return bound;
 }
 
