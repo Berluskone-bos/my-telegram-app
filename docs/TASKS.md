@@ -1511,3 +1511,11 @@
 - [ ] Implement durable Telegram `update_id` inbox/deduplication for main and courier webhooks. Must await actual async handler completion; do not mark updates complete immediately after `processUpdate()`.
 - [ ] Define retry/lease semantics for interrupted webhook processing and document at-least-once side-effect boundaries; do not claim exactly-once Telegram side effects without transactional idempotency.
 
+## Telegram durable webhook inbox — PR #307
+- [x] Add PostgreSQL inbox keyed by bot name and Telegram update_id with bounded retention.
+- [x] Add lease token, duplicate/busy handling, retryable failed state, and expired-lease recovery.
+- [x] Track and await asynchronous main/courier Telegram event and text handlers before acknowledging webhook.
+- [x] Route main-bot widget_query through the same durable inbox and await its handler.
+- [x] Add unit and PostgreSQL tests for handler completion, rejection, concurrent contexts, duplicate delivery, retry, lease recovery, bot isolation, and stale tokens.
+- [ ] Verify all required CI checks; merge only after green CI and PR mergeability.
+- [ ] After merge, wait for production deployment confirmation before continuing to handler idempotency review.
