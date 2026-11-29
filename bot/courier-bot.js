@@ -20,8 +20,8 @@ const { filterCouriersForRole, filterRoutesForRole, filterRouteForRole } = requi
 const { telegramCommandPattern, isPrivateCourierMessage, isPrivateCourierCallback } = require('./courier-chat-guard');
 const { getCourierAccessMessage } = require('./courier-access');
 const { validateCourierRegistration, validateCourierVehicleUpdate } = require('./courier-input-validation');
-const { createConversationStore } = require('./courier-conversations');
-const courierConversations = createConversationStore({ ttlMs: 15 * 60_000 });
+const { createTelegramStateStore } = require('./telegram-state-store');
+const telegramState = createTelegramStateStore(require('./db').pool, { botName: 'courier', ttlMs: 15 * 60_000 });
 const crypto = require('crypto');
 const { validateImage, createPresignedUrl } = require('./product-image-storage');
 
@@ -203,8 +203,7 @@ function notifyAdmin(text, buttons = null, dedupKey = null, db = null, throwOnEr
 
 const trackerPool = () => require('./db').pool;
 
-// Ждём от курьера текст причины недоставки («Другое»): chatId -> { routeId, stopId, messageId, at }
-const pendingReasons = new Map();
+// Состояния диалогов и причины недоставки хранятся в PostgreSQL и общие для экземпляров бота.
 
 // Показывает карточку маршрута: правит то же сообщение, а если Telegram не дал — отправляет новое.
 // Карточка одна на маршрут: все заказы пронумерованы, текущий отмечен стрелкой (courier-card.js).
@@ -265,14 +264,14 @@ if (bot) {
     bot.onText(telegramCommandPattern('car'), async (msg) => {
         if (!isPrivateCourierMessage(msg)) return;
         const chatId = msg.chat.id;
-        courierConversations.clear(chatId, msg.from.id);
+        await telegramState.clear(chatId, msg.from.id);
         const courier = await requireActiveCourier(msg.from, chatId);
         if (!courier) return;
         await bot.sendMessage(chatId,
             `Текущий транспорт: <b>${escapeHtml(courier.vehicle_type || '—')}</b>\nРег.номер: <b>${escapeHtml(courier.license_plate || '—')}</b>\n\nОтправьте новый текст в формате:\n<b>Тип транспорта</b> (легковая/грузовая/пешком)\n<b>Рег. номер</b> (например: А 123 БВ 77)\n\nПример:\nлегковая\nА 777 ББ 97`,
             { parse_mode: 'HTML' }
         );
-        courierConversations.set(chatId, msg.from.id, 'car', { courierId: courier.id });
+        await telegramState.set(chatId, msg.from.id, 'car', { courierId: courier.id });
     });
 
 // ====== /start — Регистрация ======
@@ -280,7 +279,7 @@ if (bot) {
     bot.onText(telegramCommandPattern('start'), async (msg) => {
         if (!isPrivateCourierMessage(msg)) return;
         const chatId = msg.chat.id, user = msg.from;
-        courierConversations.clear(chatId, user.id);
+        await telegramState.clear(chatId, user.id);
         const courier = await getCourier(user);
         if (courier) {
             if (courier.archived_at || !courier.is_active) {
@@ -322,7 +321,7 @@ if (bot) {
             'Пример:\nИванов Иван\n+79001234567\nлегковая',
             { parse_mode: 'HTML' }
         );
-        courierConversations.set(chatId, user.id, 'registration', { username: user.username || '' });
+        await telegramState.set(chatId, user.id, 'registration', { username: user.username || '' });
     });
 
 // ====== Главный экран курьера ======
@@ -686,8 +685,8 @@ bot.on('callback_query', async (query) => {
         }
         const remaining = (route.stops || []).filter(s => ['pending', 'accepted', 'in_progress'].includes(s.status)).length;
         if (!remaining) { bot.answerCallbackQuery(query.id, { text: 'В маршруте нет оставшихся заказов', show_alert: true }).catch(() => {}); return; }
-        pendingReasons.delete(chatId);
-        courierConversations.set(chatId, query.from.id, 'route_issue_location', { routeId: route.id, reason });
+        await telegramState.clearPendingReason(chatId, query.from.id);
+        await telegramState.set(chatId, query.from.id, 'route_issue_location', { routeId: route.id, reason });
         await bot.sendMessage(chatId,
             'Укажите место, где второй курьер сможет забрать заказы.\n\nОтправьте геопозицию через скрепку → «Геопозиция» или напишите точный адрес/ориентир. Не отправляйте геопозицию текущего клиента, если вы находитесь не там.');
         bot.answerCallbackQuery(query.id, { text: 'Ожидаю место передачи' }).catch(() => {});
@@ -743,7 +742,7 @@ bot.on('callback_query', async (query) => {
     // Курьер сам выбирает, какой заказ везёт; порядок точек и состояние остальных не меняются.
     if (data.startsWith('pickstop_')) {
         const [, routeId, stopId] = data.split('_');
-        pendingReasons.delete(chatId);
+        await telegramState.clearPendingReason(chatId, query.from.id);
         await renderRouteCard(chatId, query.message?.message_id, parseInt(routeId), parseInt(stopId));
         bot.answerCallbackQuery(query.id).catch(() => {});
         return;
@@ -1180,7 +1179,7 @@ async function handleDeliveryResult(routeId, stopId, status, chatId, callbackQue
 
     if (reason === 'Другое') {
         // Просим написать причину; ответ ловит один общий обработчик сообщений (pendingReasons), а не «следующее любое сообщение».
-        pendingReasons.set(chatId, { routeId, stopId, messageId: routeMessageId, courierTelegramId, at: Date.now() });
+        await telegramState.setPendingReason(chatId, courierTelegramId, { routeId, stopId, messageId: routeMessageId, courierTelegramId, at: Date.now() });
         toast('Напишите причину одним сообщением');
         const text = `<b>Заказ №${stop.stop_number} ${escapeHtml(stop.order_number || '')}: причина недоставки</b>\nНапишите причину ответным сообщением.`;
         const opts = { parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: 'Назад, заказ не отмечать', callback_data: `pickstop_${routeId}_${stopId}` }]] } };
@@ -1243,12 +1242,12 @@ if (bot) {
         const telegramId = msg.from.id;
         const command = typeof msg.text === 'string' && /^\/([a-z0-9_]+)(?:@[a-z0-9_]+)?(?:\s|$)/i.exec(msg.text);
         if (command) {
-            pendingReasons.delete(chatId);
-            if (!['start', 'car'].includes(command[1].toLowerCase())) courierConversations.clear(chatId, telegramId);
+            await telegramState.clearPendingReason(chatId, query.from.id);
+            if (!['start', 'car'].includes(command[1].toLowerCase())) await telegramState.clear(chatId, telegramId);
             return;
         }
 
-        const conversation = courierConversations.take(chatId, telegramId);
+        const conversation = await telegramState.take(chatId, telegramId);
         if (conversation) {
             const text = typeof msg.text === 'string' ? msg.text.trim() : '';
             if (conversation.type === 'route_issue_location') {
@@ -1266,7 +1265,7 @@ if (bot) {
                     : locationText;
                 if (!location) {
                     await bot.sendMessage(chatId, 'Не получил место передачи. Отправьте геопозицию или напишите адрес/ориентир.');
-                    courierConversations.set(chatId, telegramId, 'route_issue_location', conversation.payload);
+                    await telegramState.set(chatId, telegramId, 'route_issue_location', conversation.payload);
                     return;
                 }
                 const reasons = { breakdown: 'Поломка автомобиля', fuel: 'Закончилось топливо', accident: 'ДТП', other: 'Другая причина' };
@@ -1286,14 +1285,14 @@ if (bot) {
                 const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
                 if (lines.length < 2 || lines.length > 3) {
                     await bot.sendMessage(chatId, 'Укажите данные в 2–3 строках: имя, телефон и (необязательно) транспорт. Попробуйте ещё раз или начните заново командой /start.');
-                    courierConversations.set(chatId, telegramId, 'registration', conversation.payload);
+                    await telegramState.set(chatId, telegramId, 'registration', conversation.payload);
                     return;
                 }
                 const vehicleType = lines[2] || 'легковая';
                 const validationError = validateCourierRegistration({ name: lines[0], phone: lines[1], vehicleType });
                 if (validationError) {
                     await bot.sendMessage(chatId, validationError + '\nПроверьте данные и отправьте заявку ещё раз.');
-                    courierConversations.set(chatId, telegramId, 'registration', conversation.payload);
+                    await telegramState.set(chatId, telegramId, 'registration', conversation.payload);
                     return;
                 }
                 try {
@@ -1324,13 +1323,13 @@ if (bot) {
                 const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
                 if (!lines.length || lines.length > 2) {
                     await bot.sendMessage(chatId, 'Укажите тип транспорта и (необязательно) регистрационный номер. Повторите команду /car.');
-                    courierConversations.set(chatId, telegramId, 'car', conversation.payload);
+                    await telegramState.set(chatId, telegramId, 'car', conversation.payload);
                     return;
                 }
                 const validationError = validateCourierVehicleUpdate({ vehicleType: lines[0], licensePlate: lines[1] });
                 if (validationError) {
                     await bot.sendMessage(chatId, validationError + '\nПроверьте данные и отправьте ещё раз.');
-                    courierConversations.set(chatId, telegramId, 'car', conversation.payload);
+                    await telegramState.set(chatId, telegramId, 'car', conversation.payload);
                     return;
                 }
                 const updates = { vehicle_type: lines[0] };
@@ -1347,7 +1346,7 @@ if (bot) {
                 const orderNumber = text;
                 if (!conversation.payload.orderNumbers.includes(orderNumber)) {
                     await bot.sendMessage(chatId, 'Заказ не найден среди открытых остановок этого маршрута. Отправьте корректный номер или /route для отмены.');
-                    courierConversations.set(chatId, telegramId, 'photo_order', conversation.payload);
+                    await telegramState.set(chatId, telegramId, 'photo_order', conversation.payload);
                     return;
                 }
                 const saved = await db.updateStopPhoto(conversation.payload.routeId,
@@ -1363,11 +1362,11 @@ if (bot) {
             }
         }
 
-        const pending = pendingReasons.get(chatId);
+        const pending = await telegramState.getPendingReason(chatId, telegramId);
         if (!pending || !msg.text) return;
-        if (Date.now() - pending.at > 15 * 60_000) { pendingReasons.delete(chatId); return; }
+        if (Date.now() - pending.at > 15 * 60_000) { await telegramState.clearPendingReason(chatId, telegramId); return; }
         if (String(telegramId) !== String(pending.courierTelegramId || '')) return;
-        pendingReasons.delete(chatId);
+        await telegramState.clearPendingReason(chatId, telegramId);
         const reason = msg.text.trim().slice(0, 300);
         await handleDeliveryResult(pending.routeId, pending.stopId, 'failed', chatId, null,
             reason === 'Другое' ? 'Другое (без пояснения)' : reason, pending.messageId, telegramId);
@@ -1399,7 +1398,7 @@ if (bot) {
         if (!pendingStops.length) return;
         const photo = msg.photo[msg.photo.length - 1];
         await bot.sendMessage(chatId, 'Фото получено. К какому заказу привязать?\n\nОтправьте номер заказа (например: AP-000001) или нажмите /route для отмены.');
-        courierConversations.set(chatId, msg.from.id, 'photo_order', {
+        await telegramState.set(chatId, msg.from.id, 'photo_order', {
             courierId: courier.id, routeId: activeRoute.id, fileId: photo.file_id,
             orderNumbers: pendingStops.map(stop => stop.order_number)
         });
