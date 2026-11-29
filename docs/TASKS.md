@@ -1481,3 +1481,13 @@
 - [ ] Завершить перечень команд и message handlers (/start, /summary, courier registration/profile/reason flows).
 
 Подробная карта: docs/API_DB_SECURITY_INVENTORY.md, раздел 16.
+
+
+## 29.11.2026 — handler-level Telegram security tests (обновление)
+- [x] PR #299: adminBot callback spoofing — чужой sender не может активировать курьера или отменить заказ; проверяется отсутствие DB mutation и Telegram side effects.
+- [ ] PR #301: основной bot cancel и Web App identity через реальный webhook + PostgreSQL; CI должен пройти на последнем commit перед merge.
+- [x] Web App helper закрепляет Telegram sender как источник и userId, и userName; клиентские поля из JSON не могут их подменить.
+- [ ] Widget_query: добавить тест stale message ID и тест widget message, связанной с заказом другого пользователя; существующие тесты уже покрывают чужого sender, not-delivered, malformed rating и duplicate rating.
+- [ ] Спроектировать durable update inbox только после закрытия handler-level тестов; текущая process-local Map TTL 10 минут остаётся временной защитой, PostgreSQL inbox не внедрён.
+
+Детали: docs/API_DB_SECURITY_INVENTORY.md, разделы 16.5–16.6.
