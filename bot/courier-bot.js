@@ -1459,6 +1459,13 @@ function registerCourierRoutes(app) {
             if (claim.status === 'done') return res.sendStatus(200);
             if (claim.status !== 'claimed') return res.sendStatus(503);
 
+            const heartbeat = setInterval(() => {
+                telegramInbox.renew('courier', updateId, claim.leaseToken).then(renewed => {
+                    if (!renewed) console.warn('[COURIER WEBHOOK] processing lease is no longer owned for update', updateId);
+                }).catch(error => console.error('[COURIER WEBHOOK] lease heartbeat failed:', errorCode(error)););
+            }, 60_000);
+            heartbeat.unref?.();
+
             try {
                 await telegramProcessor.processUpdate(update);
                 const completed = await telegramInbox.complete('courier', updateId, claim.leaseToken);
@@ -1471,6 +1478,8 @@ function registerCourierRoutes(app) {
                 await telegramInbox.fail('courier', updateId, claim.leaseToken, error).catch(() => false);
                 console.error('[COURIER WEBHOOK] update failed:', errorCode(error));
                 return res.sendStatus(500);
+            } finally {
+                clearInterval(heartbeat);
             }
         });
 
