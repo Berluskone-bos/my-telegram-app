@@ -1466,3 +1466,18 @@
 - [ ] Выполнить локальный AST/grep scan всех runtime SQL вызовов.
 
 Детали и уточнения: docs/API_DB_SECURITY_INVENTORY.md, раздел 15.
+
+
+
+## 29.11.2026 — Telegram callback / webhook security review
+- [x] Сопоставить client rating/cancel callbacks, admin activation/cancel callbacks, courier route callbacks, tracker widget_query и web_app_data с их identity/owner checks.
+- [x] Проверить private chat sender binding и route/stop owner gates для courier callbacks.
+- [x] Сверить существующие handler-level PostgreSQL tests для чужих маршрутов, group callbacks, malformed IDs, inactive courier, повторных доставок и rating.
+- [ ] Добавить adminBot handler-level tests на spoofed sender для activate_courier и cancel.
+- [ ] Добавить client cancel handler-level test для не-admin sender и подтвердить контракт ADMIN_CHAT_ID.
+- [ ] Добавить web_app_data handler tests: spoofed payload.userId, missing sender, chat/from mismatch.
+- [ ] Проверить точные negative cases widgets.pg.test.js (foreign sender/chat/order, stale widget, duplicate rating).
+- [ ] Оценить durable update_id inbox вместо process-local Map при multi-replica/restart.
+- [ ] Завершить перечень команд и message handlers (/start, /summary, courier registration/profile/reason flows).
+
+Подробная карта: docs/API_DB_SECURITY_INVENTORY.md, раздел 16.
