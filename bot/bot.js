@@ -1107,7 +1107,7 @@ db.init().then(async () => {
     require('./notify-queue').instance().start();
 
     server = app.listen(PORT, async () => {
-        console.log(`Веб-сервер: http://localhost:${PORT}`);
+        console.log(`Веб-сервер: http://localhost:${server.address().port}`);
 
         const webhookUrl = WEBHOOK_BASE.replace(/\/+$/, '') + WEBHOOK_PATH;
         // Сеть до Telegram бывает недоступна секунды: повторяем с паузами (2, 4, 8, 16 с), и только потом просим перезапуск.
