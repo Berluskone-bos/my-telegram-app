@@ -278,6 +278,31 @@ async function initDB() {
                 ON telegram_bot_states (expires_at);
         `);
 
+        // Durable inbox for Telegram webhook updates. Raw payload is cleared on completion/failure;
+        // the remaining idempotency record is retained for 24 hours by the inbox store.
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS telegram_update_inbox (
+                bot_name TEXT NOT NULL,
+                update_id BIGINT NOT NULL,
+                payload JSONB,
+                status TEXT NOT NULL CHECK (status IN ('processing', 'failed', 'done')),
+                attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                lease_token UUID,
+                locked_until TIMESTAMPTZ,
+                last_error_code VARCHAR(64),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                processed_at TIMESTAMPTZ,
+                expires_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (bot_name, update_id)
+            );
+            CREATE INDEX IF NOT EXISTS telegram_update_inbox_expiry_idx
+                ON telegram_update_inbox (expires_at);
+            CREATE INDEX IF NOT EXISTS telegram_update_inbox_lease_idx
+                ON telegram_update_inbox (status, locked_until)
+                WHERE status = 'processing';
+        `);
+
         // Аварийная передача незавершённого маршрута другому курьеру.
         // История исходного маршрута и остановок сохраняется; новые остановки создаются в новом рейсе.
         await client.query(`
