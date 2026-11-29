@@ -495,11 +495,11 @@
 
 Открытые GAP:
 1. Для всех callsites `getCourierByTelegramId` доказать проверку active/archive до любого действия; сам метод возвращает и архивные/неактивные записи.
-2. Проверить все вызовы `getRouteById`: метод не ограничивает courier ownership и возвращает PII маршрута.
+2. Сам `getRouteById` остаётся unscoped helper; проверенные текущие callsites защищены admin permission либо успешным `confirmRouteHandoff`. Добавить negative test, чтобы случайный новый caller не использовал helper без owner/admin gate.
 3. `getProductById` в проверенном callsite используется серверным валидатором заказа только для получения цены/имени/объёма и не возвращается клиенту целиком; оставить отдельную проверку, что все будущие callers не сериализуют raw row.
 4. Проверить `getCouriers`/широкие admin выборки: activation_token, Telegram IDs, телефоны и role-based response filters.
 5. Проверить `createCourier`, `deleteAllOrders` и все методы без actor аргумента на невозможность вызова из неавторизованного контекста.
-6. Подтвердить owner SQL внутри `rateCourierForOrder` и добавить тест с чужим Telegram user/widget.
+6. Owner SQL внутри `rateCourierForOrder` подтверждён: WHERE содержит одновременно order_number и orders.user_id = telegramUserId; tracker также связывает widget message/chat/from и owner. Добавить отдельный negative test для чужого user/widget и stale widget.
 7. Проверить production-конфигурацию TRUST_CLIENT_PRICES: код завершает процесс при NODE_ENV=production и TRUST_CLIENT_PRICES=true; дополнительно подтвердить это конфигурационным тестом.
 8. Сопоставить каждый метод с конкретными assertions теста; не считать тест покрытием только по имени файла.
 
