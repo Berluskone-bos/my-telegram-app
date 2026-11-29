@@ -502,6 +502,7 @@ test('курьерский бот: кнопки отменённого зака�
     // webhook handler отклоняет update (HTTP 500 через durable inbox), а повтор того же
     // Telegram update может завершить операцию после восстановления БД.
     const retryReason = await mk('cg_pending_retry');
+    await press(`deliver_${retryReason.route.id}_${retryReason.stopId}_accept`);
     await press(`startroute_${retryReason.route.id}`);
     await press(`failreason_${retryReason.route.id}_${retryReason.stopId}_other`);
     // Текстовый обработчик сначала проверяет обычный диалог; изолируем сценарий от его состояния.
