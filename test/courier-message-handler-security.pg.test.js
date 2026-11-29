@@ -34,10 +34,11 @@ test('courier message handlers: чужой sender не потребляет ре
     const [photoHandler] = courierBot.events.get('photo') || [];
     assert.equal(typeof messageHandler, 'function'); assert.equal(typeof photoHandler, 'function');
     const ownerId = 910000000000 + (Date.now() % 1000000000); const attackerId = ownerId + 1;
+    let registeredCourierId = null;
     const msg = (fromId, chatId, text) => ({ message_id: 1, from: { id: fromId, first_name: 'Тест', username: 'test_user' }, chat: { id: chatId, type: 'private' }, text });
     const runCommand = async (command, update) => { const match = courierBot.textHandlers.find(item => item.regex.test(command)); assert.ok(match, 'команда зарегистрирована: ' + command); await match.handler(update); await messageHandler(update); };
     const runMessage = async update => messageHandler(update);
-    t.after(async () => { await pool.query('DELETE FROM couriers WHERE telegram_id = ANY($1::bigint[])', [[ownerId, attackerId]]); await pool.end(); });
+    t.after(async () => { if (registeredCourierId) await pool.query('DELETE FROM notification_outbox WHERE dedup_key = $1', [`courier-registration:${registeredCourierId}`]); await pool.query('DELETE FROM couriers WHERE telegram_id = ANY($1::bigint[])', [[ownerId, attackerId]]); await pool.end(); });
     await runCommand('/start', msg(ownerId, ownerId, '/start'));
     await runMessage(msg(attackerId, attackerId, 'Злоумышленник\n+79991234567\nавто'));
     assert.equal((await pool.query('SELECT 1 FROM couriers WHERE telegram_id = $1', [attackerId])).rowCount, 0, 'чужое сообщение не создаёт курьера');
@@ -46,7 +47,7 @@ test('courier message handlers: чужой sender не потребляет ре
     assert.equal((await pool.query('SELECT 1 FROM couriers WHERE telegram_id = $1', [ownerId])).rowCount, 0, 'несовпадающие chat/from не создают запись');
     await runMessage(msg(ownerId, ownerId, 'Иванов Иван\n+7 (999) 123-45-67\nлегковая'));
     const registered = (await pool.query('SELECT id, name, phone, is_active FROM couriers WHERE telegram_id = $1', [ownerId])).rows[0];
-    assert.ok(registered, 'только владелец завершает регистрацию'); assert.equal(registered.name, 'Иванов Иван'); assert.equal(registered.is_active, false, 'регистрация не активирует курьера');
+    assert.ok(registered, 'только владелец завершает регистрацию'); registeredCourierId = registered.id; assert.equal(registered.name, 'Иванов Иван'); assert.equal(registered.is_active, false, 'регистрация не активирует курьера');
     await pool.query('UPDATE couriers SET is_active = true WHERE id = $1', [registered.id]);
     await runCommand('/car', msg(ownerId, ownerId, '/car'));
     await runMessage(msg(attackerId, attackerId, 'грузовой')); await runMessage(msg(attackerId, ownerId, 'грузовой'));
