@@ -584,3 +584,43 @@
 5. Проверить маскирование `notification_outbox.last_error` в system-status и логах.
 6. Добавить отрицательные widget tests: чужой from/chat, чужой order, stale widget, повторная оценка.
 7. Подтвердить полный перечень прямых SQL вызовов автоматическим AST/grep scan по runtime каталогу; текущий перечень — первый проход.
+
+
+## 15. Проверка конкретных SQL callsites и producers — второй проход
+
+Снимок: main после merge PR #296; branch `security/direct-sql-callsite-review`. Проверка дополнила раздел 14 по фактическим callers. Это статический анализ исходников, не runtime penetration test.
+
+### 15.1 Уточнения и исправления предыдущего прохода
+
+- `bot/oil-catalog.js` также содержит прямые SQL: `listTypes()` upsert'ит справочные модификации в `to_vehicles`; `activeProducts()` читает только активные товары и их публичные approvals; `selectionByType()` читает `to_vehicles` и cache diagnostics по переданному typeId. Все параметры передаются bind-параметрами. Это справочные/публичные данные, не пользовательские объекты; остаются лимиты, enumeration и объём ответа.
+- Вызов `courier-bot.js` с поиском заказа по `order_number` в контексте фрагмента находится в callback-обработчике **adminBot**, перед ним проверяется `isTrustedAdmin(query.from?.id)`. Это не courier handler и не доказательство отсутствия route ownership у курьера. Предыдущая формулировка раздела 14.3 о «курьерском обработчике» для этого конкретного SQL была неточной; оценивать его следует как admin-only callback. Дополнительно проверить, что старые cancel callback_data не обходят эту проверку.
+- В `workspace-calendar.pg.test.js` уже есть assertion, что operator получает числовые stock indicators. В `admin-permissions.js` operator имеет `workspace.view`, но не `inventory.view`; warehouse имеет оба разрешения. Поэтому выдача `stock_movements` (включая qtyOut/qtyIn) оператору подтверждена тестом как текущее поведение, а не случайная недокументированная выдача. Это **policy decision**, а не подтверждённая уязвимость: владелец должен решить, допустимо ли показывать оператору объёмы складских движений без inventory.view. Не ломать существующий тест без решения.
+
+### 15.2 Outbox producers — прослеженные цепочки
+
+| Producer | Данные, записываемые в очередь | Контекст доверия / проверка |
+|---|---|---|
+| `route-service.js` | `onSent.stopId`, target courier chat, текст/кнопки назначения | Создание маршрута вызывается admin route API после `verifyAdmin + routes.manage`; order IDs и courier проверяются сервисом/DB transaction. `onSent.stopId` — ID созданной остановки этого маршрута |
+| `cancel-flow.js` | `editStopMessage: stop.id`, edit markup | Внутренний flow отмены заказа; stop выбирается по order number из server-side order, а сообщение редактируется после отмены. `supersede(assign:stopId)` не даёт отправить уже неактуальное назначение |
+| `route-sheet.js` | `editRef: route:<id>` | Перед формированием карточки `loadSheet` связывает route_id с `courier_id = expectedCourierId` и активным/неархивным courier; проверять каждый caller, что expectedCourierId взят из аутентифицированного Telegram courier, а не из body |
+| `tracker.js` | `editRef: tracker:<orderNumber>` | Изменение карточки инициируется server-side order lifecycle или widget rating; widget rating проверяет sender/chat/message и owner заказа |
+| `summary.js` | `editRef: summary:<chatId>` | Сводка админского бота; producer вызывается после trusted-admin check в команде /summary |
+
+Найденные runtime producers задают outbox fields из внутренних сервисов. В просмотренных маршрутах не обнаружен публичный HTTP endpoint, позволяющий произвольно передать `edit_stop_id`, `edit_ref`, `on_sent` или произвольный target chat напрямую. Это снижает риск, но не заменяет тест на retry API: retry должен только переотправлять уже сохранённую строку и не принимать новый payload/recipient.
+
+### 15.3 Текущие выводы
+
+- SQL из `oil-catalog.js` и `oil-routes.js` использует параметризованные значения; публичная поверхность относится к справочным данным и внешнему PartsAPI, а не к owner-scoped заказам.
+- Административный callback отмены заказа проходит trusted-admin gate до SQL lookup и смены статуса.
+- Основной остаточный вопрос по календарю — согласовать бизнес-политику видимости stock movement aggregates для роли operator без `inventory.view`.
+- Outbox producers прослежены до основных внутренних сервисов; остаётся проверить полный call graph `queue.notify/notifyWidget/editWidget`, а также негативные сценарии retry API и route-sheet expectedCourierId.
+- Статический поиск GitHub не является гарантированным AST-полным сканированием. Нужен локальный скрипт/AST scan по runtime source с исключением tests, docs и archive.
+
+### 15.4 Следующие тесты
+
+1. Отдельный admin callback test: не-trusted Telegram sender с поддельным `cancel_<id>` не вызывает SQL update и не меняет заказ.
+2. Retry API: низшая роль получает 403; неизвестный ID и строка не в failed status не отправляются; запрос не может подменить payload, bot или chat_id.
+3. Route sheet: отсутствующий/чужой/архивный courier и подмена expectedCourierId не дают получить карточку/адреса.
+4. Workspace policy: получить решение владельца по stock indicators для operator; затем закрепить выбранную политику тестом.
+5. Widget rating: чужой from/chat, чужой order, stale widget и повторная оценка.
+6. Полный AST/grep scan всех runtime SQL вызовов и проверка новых модулей, отсутствующих в текущем списке.
