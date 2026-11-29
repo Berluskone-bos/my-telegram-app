@@ -1363,3 +1363,11 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Existing stock indicators exposed to `workspace.view` without `inventory.view` remain a documented policy decision; behavior was not changed.
 - PR #311 merged with commit `394c527603fc2d3991789870e25ec6ba4c5b4bdb`; CI run `46302738807` SUCCESS.
 - Production deployment confirmation is still pending from owner.
+
+
+## 29.11.2026 — operator stock visibility policy decision
+- Owner explicitly confirmed that the operator should see aggregated stock indicators in the workspace calendar and is practically close to an administrator in operational visibility.
+- Treat this as approved read-only visibility through `workspace.view`, even without `inventory.view`.
+- Do not infer inventory mutation, stock movement, or product-management permissions from this visibility exception.
+- Existing PostgreSQL integration test already asserts operator sees daily stock movement indicators while financial totals remain hidden.
+- No application code or role grants changed; policy recorded in the security inventory and task log.
