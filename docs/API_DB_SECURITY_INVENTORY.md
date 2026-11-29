@@ -748,3 +748,13 @@ PR #305 добавляет интеграционный тест с PostgreSQL �
 - Фото: чужой sender с несовпадающим chat.id не может начать photo-order flow в чужом чате. Привязка файла к stop и проверка владельца маршрута отдельно покрыты DB-тестом courier-guard.pg.test.js.
 
 Эти тесты подтверждают sender binding на уровне handlers; они не заменяют отдельную проверку durable webhook inbox и восстановления состояния после рестарта.
+
+## 17. Persistent Telegram courier state (PR #306)
+- Courier conversation state (registration, car, route_issue_location, photo_order) and pending delivery reasons are now stored in PostgreSQL table `telegram_bot_states`, not process-local Maps.
+- Primary key scopes state by `bot_name + chat_id + user_id + state_key`; payload is JSONB, and expiration is enforced by database `expires_at` using a 15-minute TTL.
+- Conversation operations use parameterized SQL. `take` is a single `DELETE ... RETURNING`, so concurrent instances cannot consume the same state twice. Pending delivery reasons use the same atomic take to prevent parallel duplicate consumption.
+- Different bot names and Telegram user IDs are isolated. A state set by one instance can be read by another; restart and multi-replica continuity no longer depend on process memory.
+- Migration is additive and idempotent in `db.initDB()`; it creates the table and expiry index. No existing order, courier, route, or customer records are modified.
+- Added PostgreSQL tests for cross-instance reads, bot/user isolation, atomic take, pending-reason persistence, and expiration. Existing courier message handler tests now clean up persisted test state.
+- Scope boundary: this closes courier conversation/pending-reason persistence only. Main-bot `update_id` dedupe is still an in-memory Map, and courier webhook still has no durable update inbox. Do not describe webhook delivery as exactly-once; that requires a separate durable inbox/handler completion design.
+
