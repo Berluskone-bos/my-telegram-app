@@ -1349,8 +1349,16 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - PR #309 merged with commit bae85a4f211dd542181625e89f2bd75321b380df; user confirmed successful production deployment. Full route-issue/photo handler replay tests remain optional follow-up.
 
 
-## 29.11.2026 — production pricing config regression test (PR #310 in progress)
-- PR #309 was merged as bae85a4f211dd542181625e89f2bd75321b380df; user confirmed successful production deployment.
-- Next security gap: TRUST_CLIENT_PRICES=true must fail fast under NODE_ENV=production. Extracted existing guard to bot/security-config.js; policy unchanged.
-- Added unit tests for unsafe/safe environment combinations and subprocess test asserting actual bot startup exits 1 with the security message before DB startup.
-- Branch: security/trust-client-prices-config-test. Await CI, merge and deployment confirmation.
+## 29.11.2026 — production pricing config regression test (PR #310 merged)
+- PR #309 was merged with commit `bae85a4f211dd542181625e89f2bd75321b380df`; owner confirmed successful production deployment.
+- PR #310 extracted the existing `TRUST_CLIENT_PRICES=true` production fail-fast guard into `bot/security-config.js` without changing policy.
+- Added environment-combination tests and a subprocess test proving the actual bot exits with status 1 before database startup under unsafe production configuration.
+- CI run `46302152186` SUCCESS; PR #310 merged with commit `a03640d950556aaf305c324035dfea0acab0fe29`.
+- Production deployment of PR #310 is not yet confirmed by owner.
+
+## 29.11.2026 — workspace calendar RBAC negative coverage
+- Rechecked existing security tests before adding duplicates: dashboard role projections, product approvals GET/PUT permissions and concurrent replacement, staff object-ID authorization, role changes, session revocation, last-admin protection, and session/login race cases are already covered.
+- Extended `test/workspace-calendar.pg.test.js` to prove `created_by` comes from the authenticated manager session even when the request body supplies a forged `created_by`.
+- Added negative cases for employee self-update with extra fields, self-update against a non-task event, and employee cancellation; rejected operations must leave the database row unchanged.
+- Existing stock indicators exposed to `workspace.view` without `inventory.view` remain a documented policy decision; behavior was not changed.
+- Branch: `security/workspace-calendar-rbac-negative-tests`; CI/merge and deployment confirmation pending.
