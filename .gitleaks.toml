@@ -1,0 +1,6 @@
+[[allowlists]]
+description = "False positive in a historical task checklist: plain-language description of retry behavior, not a credential"
+regexTarget = "line"
+regexes = [
+  '''- \[x\] Add lease token, duplicate/busy handling, retryable failed state, and expired-lease recovery\.'''
+]
