@@ -543,7 +543,7 @@
 | `oil-routes.js:33-67` — product approvals | `verifyAdmin` + `settings.manage` | SELECT/UPDATE product_approvals по product_id; PUT блокирует родительский product FOR UPDATE и заменяет approvals транзакционно | TESTED: `test/admin-api-rbac.pg.test.js` проверяет GET/PUT role gates, 403 без изменения реального товара, некорректные payload и конкурентную замену |
 
 
-**Policy note:** `test/workspace-calendar.pg.test.js` фиксирует текущее поведение: `workspace.view` даёт оператору агрегированные stock indicators (`stockMovements`, `qtyIn/qtyOut`) без `inventory.view`. Это осознанно оставлено без изменения до решения владельца; не классифицировать как подтверждённую уязвимость.
+**Approved access policy (owner decision, 29.11.2026):** оператор имеет право просматривать агрегированные складские показатели рабочего календаря (`stockMovements`, `qtyIn/qtyOut`) через `workspace.view`, даже если у него нет `inventory.view`. Это намеренное исключение для оператора, который по рабочей видимости практически приравнен к администратору. Право просмотра показателей не даёт права изменять остатки, проводить складские движения или управлять товарами. Интеграционный тест `test/workspace-calendar.pg.test.js` уже подтверждает наличие показателей у оператора и отсутствие финансовых сумм.
 
 ### 14.2 Административные SQL операции
 

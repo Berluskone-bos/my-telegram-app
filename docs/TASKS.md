@@ -1561,3 +1561,10 @@
 - [x] Existing checks retained: employee cannot update another employee's task or create calendar items.
 - [x] PR #311 merged with commit `394c527603fc2d3991789870e25ec6ba4c5b4bdb`; CI run `46302738807` SUCCESS (syntax, high/critical dependency audit, Gitleaks and full PostgreSQL-backed test suite).
 - [ ] Production deployment confirmation remains separate and must come from owner.
+
+
+## 29.11.2026 — approved operator stock visibility policy
+- [x] Owner confirmed that operator may view aggregated stock indicators in the workspace calendar without `inventory.view`.
+- [x] This is an intentional read-only visibility exception: it does not grant inventory mutation, stock movement, or product-management permissions.
+- [x] Existing `test/workspace-calendar.pg.test.js` already verifies operator receives daily `stockMovements` and does not receive sales totals.
+- [x] Updated `docs/API_DB_SECURITY_INVENTORY.md`; no application code or permission grants changed.
