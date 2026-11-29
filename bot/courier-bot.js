@@ -1256,7 +1256,7 @@ if (bot) {
             return;
         }
 
-        const conversation = await telegramState.take(chatId, telegramId);
+        const conversation = await telegramState.get(chatId, telegramId);
         if (conversation) {
             const text = typeof msg.text === 'string' ? msg.text.trim() : '';
             if (conversation.type === 'route_issue_location') {
@@ -1264,10 +1264,15 @@ if (bot) {
                 const route = courier ? await db.getRouteByIdForCourier(conversation.payload.routeId, courier.id) : null;
                 if (!route || !['assigned', 'in_progress'].includes(route.status)) {
                     await bot.sendMessage(chatId, 'Маршрут уже изменился или передан. Обратитесь к диспетчеру.');
+                    await telegramState.clear(chatId, telegramId);
                     return;
                 }
                 const remaining = (route.stops || []).filter(s => ['pending', 'accepted', 'in_progress'].includes(s.status)).length;
-                if (!remaining) { await bot.sendMessage(chatId, 'В маршруте уже нет оставшихся заказов.'); return; }
+                if (!remaining) {
+                    await bot.sendMessage(chatId, 'В маршруте уже нет оставшихся заказов.');
+                    await telegramState.clear(chatId, telegramId);
+                    return;
+                }
                 const locationText = text.slice(0, 300);
                 const location = msg.location
                     ? `геопозиция: ${Number(msg.location.latitude).toFixed(6)}, ${Number(msg.location.longitude).toFixed(6)} (https://yandex.ru/maps/?text=${msg.location.latitude},${msg.location.longitude})`
@@ -1281,13 +1286,15 @@ if (bot) {
                 const report = await db.recordRouteTransferRequest(route.id, courier.id, conversation.payload.reason, location);
                 if (report.status !== 'requested') {
                     await bot.sendMessage(chatId, 'Не удалось зафиксировать запрос передачи: маршрут уже изменился. Обратитесь к диспетчеру.');
+                    await telegramState.clear(chatId, telegramId);
                     return;
                 }
                 await notifyAdmin(
                     `<b>Курьер не может продолжить маршрут</b>\nКурьер: ${escapeHtml(courier.name)}\nМаршрут: ${escapeHtml(route.route_number)} (ID ${route.id})\nОсталось заказов: ${remaining}\nПричина: ${escapeHtml(reasons[conversation.payload.reason] || conversation.payload.reason)}\nМесто передачи: ${escapeHtml(location)}\n\nОткройте раздел «Доставка» в админ-панели и назначьте свободного курьера.`,
-                    null, `route-issue:${route.id}:${conversation.payload.reason}:${Date.now()}`, null, true
+                    null, `route-issue:${route.id}:${conversation.payload.reason}`, null, true
                 );
                 await bot.sendMessage(chatId, 'Диспетчер уведомлён и получил место передачи. Ожидайте подтверждения.');
+                await telegramState.clear(chatId, telegramId);
                 return;
             }
             if (conversation.type === 'registration') {
@@ -1302,6 +1309,14 @@ if (bot) {
                 if (validationError) {
                     await bot.sendMessage(chatId, validationError + '\nПроверьте данные и отправьте заявку ещё раз.');
                     await telegramState.set(chatId, telegramId, 'registration', conversation.payload);
+                    return;
+                }
+                // A webhook replay after a committed registration must not create a second courier.
+                // The unique Telegram ID is the idempotency key for this operation.
+                const existingCourier = await db.getCourierByTelegramId(telegramId);
+                if (existingCourier) {
+                    await bot.sendMessage(chatId, 'Заявка уже зарегистрирована. Ожидайте подтверждения администратора.');
+                    await telegramState.clear(chatId, telegramId);
                     return;
                 }
                 try {
@@ -1322,9 +1337,19 @@ if (bot) {
                         }
                     });
                     await bot.sendMessage(chatId, 'Регистрация завершена! Заявка передана администратору. Аккаунт будет активирован после проверки.');
+                    await telegramState.clear(chatId, telegramId);
                 } catch (e) {
+                    // A concurrent/replayed update may race with a committed createCourier.
+                    // Treat the existing Telegram binding as success; otherwise propagate so
+                    // the durable inbox retries while the registration state is still present.
+                    const createdByReplay = await db.getCourierByTelegramId(telegramId);
+                    if (createdByReplay) {
+                        await bot.sendMessage(chatId, 'Заявка уже зарегистрирована. Ожидайте подтверждения администратора.');
+                        await telegramState.clear(chatId, telegramId);
+                        return;
+                    }
                     console.error('[COURIER] registration transaction failed:', errorCode(e));
-                    await bot.sendMessage(chatId, 'Не удалось отправить заявку на регистрацию. Попробуйте позже.').catch(() => {});
+                    throw e;
                 }
                 return;
             }
@@ -1346,9 +1371,11 @@ if (bot) {
                 const updated = await db.updateCourier(conversation.payload.courierId, updates, telegramId);
                 if (!updated) {
                     await bot.sendMessage(chatId, 'Не удалось обновить профиль: аккаунт курьера отключён или данные маршрута изменились. Обратитесь к администратору.');
+                    await telegramState.clear(chatId, telegramId);
                     return;
                 }
                 await bot.sendMessage(chatId, `Обновлено!\nТранспорт: ${updated.vehicle_type || '—'}\nРег.номер: ${updated.license_plate || '—'}`);
+                await telegramState.clear(chatId, telegramId);
                 return;
             }
             if (conversation.type === 'photo_order') {
@@ -1364,11 +1391,15 @@ if (bot) {
                     conversation.payload.fileId, conversation.payload.courierId);
                 if (!saved) {
                     await bot.sendMessage(chatId, 'Не удалось привязать фото: маршрут или доступ курьера изменился. Откройте /route и повторите.');
+                    await telegramState.clear(chatId, telegramId);
                     return;
                 }
                 await bot.sendMessage(chatId, `Фото привязано к заказу ${orderNumber}`);
+                await telegramState.clear(chatId, telegramId);
                 return;
             }
+            // Unknown/obsolete conversation type is terminal; do not retain stale state forever.
+            await telegramState.clear(chatId, telegramId);
         }
 
         if (!msg.text) return;
