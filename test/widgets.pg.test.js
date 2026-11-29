@@ -160,6 +160,29 @@ test('виджеты: очередь, запасной вариант, трек�
     assert.equal(await tracker.handleWidgetQuery(legacyQuery, { pool, db, call }), 'already_rated');
     assert.equal(Number((await pool.query('SELECT rating_count FROM couriers WHERE id = $1', [courier.id])).rows[0].rating_count), beforeLegacyRetry);
 
+    // ── 5в. stale widget message и подмена привязки карточки к чужому заказу ──
+    const beforeWidgetAttack = Number((await pool.query('SELECT rating_count FROM couriers WHERE id = $1', [courier.id])).rows[0].rating_count);
+    const staleQuery = { id: 'q-stale', data: 'rate:5', from: { id: 777101 }, chat: { id: 777101 }, message_id: 99999999 };
+    assert.equal(await tracker.handleWidgetQuery(staleQuery, { pool, db, call }), 'no_tracker',
+        'устаревший или неизвестный message_id не находит карточку');
+    const foreignOrder = await mkOrder('wg-foreign-owner', 777202);
+    await deliverWithRoute(foreignOrder, 'RL-wg-foreign-owner');
+    await mkCard(foreignOrder.order_number, foreignOrder.user_id);
+    const foreignWidget = await store.get(pool, 'tracker', foreignOrder.order_number);
+    // Имитируем ошибочную/подменённую привязку message к чужому chat: owner check обязан остановить rating.
+    await pool.query(
+        "UPDATE widget_messages SET chat_id = '777101' WHERE kind = 'tracker' AND ref = $1",
+        [foreignOrder.order_number]
+    );
+    const crossOwnerQuery = {
+        id: 'q-cross-owner', data: 'rate:5', from: { id: 777101 }, chat: { id: 777101 },
+        message_id: Number(foreignWidget.message_id)
+    };
+    assert.equal(await tracker.handleWidgetQuery(crossOwnerQuery, { pool, db, call }), 'not_delivered',
+        'карточка, привязанная к заказу другого пользователя, не даёт оценить его');
+    assert.equal(Number((await pool.query('SELECT rating_count FROM couriers WHERE id = $1', [courier.id])).rows[0].rating_count),
+        beforeWidgetAttack, 'stale/cross-owner widget не меняет рейтинг');
+
     // ── 6. отмена заказа: карточка «Отменён» и серая кнопка у курьера (с запасным вариантом) ──
     const o4 = await mkOrder('wg4');
     await mkCard('AP-wg4');
