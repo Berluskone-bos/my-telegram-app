@@ -1430,7 +1430,9 @@
 - [x] Зафиксировать открытые GAP для широких SELECT, getCourierByTelegramId, getRouteById, getProductById, rateCourierForOrder и deleteAllOrders.
 - [ ] Проверить каждый callsite getCourierByTelegramId на active/archive guard.
 - [ ] Проверить каждый callsite getRouteById и getProductById на допустимый контекст и минимизацию полей.
-- [ ] Подтвердить внутренний SQL owner predicate rateCourierForOrder и добавить negative widget test.
+- [x] Подтвердить внутренний SQL owner predicate rateCourierForOrder.
+- [ ] Добавить negative widget test для чужого user/chat и stale widget.
+- [ ] Добавить конфигурационный тест: NODE_ENV=production + TRUST_CLIENT_PRICES=true завершает запуск с ошибкой.
 - [ ] Добавить полный набор negative PostgreSQL tests для чужих user/courier/route/stop/order/product и недостаточных ролей.
 - [ ] Изолировать destructive DB helper deleteAllOrders от production runtime.
 
