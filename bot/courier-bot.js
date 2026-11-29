@@ -1284,7 +1284,7 @@ if (bot) {
                 }
                 const reasons = { breakdown: 'Поломка автомобиля', fuel: 'Закончилось топливо', accident: 'ДТП', other: 'Другая причина' };
                 const report = await db.recordRouteTransferRequest(route.id, courier.id, conversation.payload.reason, location);
-                if (report.status !== 'requested') {
+                if (!['requested', 'already_requested'].includes(report.status)) {
                     await bot.sendMessage(chatId, 'Не удалось зафиксировать запрос передачи: маршрут уже изменился. Обратитесь к диспетчеру.');
                     await telegramState.clear(chatId, telegramId);
                     return;
