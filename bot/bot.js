@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const https = require('https');
 const db = require('./db-adapter');
 const { parseDeliveryRatingCallback } = require('./delivery-rating');
+const { isTrustedAdminSender, bindWebAppOrderIdentity } = require('./telegram-update-guards');
 
 // ═══════════════════════════════════════════
 // КОНФИГ
@@ -503,7 +504,7 @@ bot.on('callback_query', async (query) => {
 
         // ─── cancel_<orderId12> — только админ ───
         if (data.startsWith('cancel_')) {
-            if (!ADMIN_CHAT_ID || String(query.from.id) !== String(ADMIN_CHAT_ID)) {
+            if (!isTrustedAdminSender(query, ADMIN_CHAT_ID)) {
                 await bot.answerCallbackQuery(query.id, { text: 'Нет доступа' }).catch(() => {});
                 return;
             }
@@ -562,7 +563,12 @@ bot.on('callback_query', async (query) => {
 
 bot.on('message', async (msg) => {
     if (!msg.web_app_data) return;
-    const chatId = msg.chat.id;
+    const chatId = msg.chat && msg.chat.id;
+    const identity = bindWebAppOrderIdentity({}, msg);
+    if (!identity) {
+        if (chatId !== undefined) await bot.sendMessage(chatId, 'Не удалось подтвердить отправителя заказа. Откройте магазин в личном чате с ботом.').catch(() => {});
+        return;
+    }
 
     let payload;
     try {
@@ -577,7 +583,7 @@ bot.on('message', async (msg) => {
 
     let v;
     try {
-        v = await validateOrder(payload, msg.from && msg.from.id);
+        v = await validateOrder(payload, identity.userId);
     } catch (e) {
         console.error('[web_app_data] validate:', sanitizeLog(e.message));
         await bot.sendMessage(chatId, 'Ошибка обработки заказа.').catch(() => {});
@@ -589,13 +595,8 @@ bot.on('message', async (msg) => {
         return;
     }
 
-    // №1 — userId из доверенного источника
-    if (msg.from) {
-        v.data.userId = msg.from.id;
-        if (!v.data.userName) {
-            v.data.userName = [msg.from.first_name, msg.from.last_name].filter(Boolean).join(' ');
-        }
-    }
+    // №1 — userId из подтверждённого private Telegram sender, не из JSON Mini App.
+    Object.assign(v.data, bindWebAppOrderIdentity(v.data, msg));
 
     await handleNewOrder(chatId, v.data).catch(e =>
         console.error('[handleNewOrder]', sanitizeLog(e.message)));
