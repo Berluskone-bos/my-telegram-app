@@ -1263,3 +1263,12 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Подтверждено: workspace self-update имеет owner predicate id + kind='task' + assigned_to; календарная выборка ограничивает workspace_items по роли/назначению; tracker связывает widget message/chat/from и owner заказа.
 - Потенциальные policy gaps: stock movement aggregates доступны через workspace.view без явной inventory.view; внутренний outbox edit_stop_id/payload требует полного аудита producers; order lookup courier-bot.js:142 требует подтверждения предшествующего route ownership gate; system-status last_error требует проверки на PII/secrets.
 - Документированы раздел 14 inventory и follow-up задачи. PR #296 — документационный этап, код приложения не изменён.
+
+
+
+## 29.11.2026 — второй проход прямых SQL callsites
+- После merge PR #296 подтверждён CI success; PR #296 merged в main (merge commit 68f66c57d4dab5437e5d06407190d06a13a52f09).
+- В прямой SQL inventory добавлен bot/oil-catalog.js: записи to_vehicles и чтение активных товаров/справочных данных используют bind-параметры.
+- Уточнено: order_number lookup в courier-bot.js находится в adminBot callback и выполняется после isTrustedAdmin; прежнее описание как courier handler исправлено.
+- Подтверждено тестом, что роль operator получает stock indicators через workspace calendar без inventory.view; это открытая policy decision, не подтверждённая уязвимость.
+- Прослежены основные outbox producers: route-service (onSent.stopId), cancel-flow (editStopMessage), route-sheet/tracker/summary (editRef). Остались negative tests retry API, trusted-admin cancel callback и expectedCourierId route sheet.
