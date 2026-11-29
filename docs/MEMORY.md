@@ -1282,3 +1282,11 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - AdminBot проверяет isTrustedAdmin до activate_courier/cancel; DB activation token одноразовый. Не найден отдельный handler-level negative test на spoofed admin sender.
 - web_app_data устанавливает userId из Telegram msg.from.id, не из JSON payload; требуется handler-level тест missing sender/chat mismatch/spoofed userId.
 - Webhook update replay protection — process-local Map на 10 минут, не shared/durable при multi-instance/restart; зафиксировано как resilience/security GAP, не как доказанная IDOR.
+
+
+## 29.11.2026 — handler-level Telegram security tests
+- PR #299 объединён: добавлен PostgreSQL handler-level test для adminBot callbacks; посторонний sender не запускает activation/cancel DB methods, заказ и Telegram side effects остаются без изменений.
+- PR #301 открыт: тесты проходят через реальный webhook /webhook/main и handlers основного bot; проверяют чужой cancel callback, Web App spoofed userId/userName, missing sender, private chat mismatch и group chat.
+- В ходе тестирования найдено и исправляется доверие к userName из Web App JSON: bindWebAppOrderIdentity должен брать и userId, и userName из проверенного Telegram sender. Обновлён unit-test контракт.
+- В widgets.pg.test.js уже покрыты чужой from/chat, оценка до доставки, malformed rating и duplicate rating; stale widget message и widget-to-foreign-order binding остаются отдельными тестами.
+- Дедупликация webhook update_id сейчас process-local Map TTL 10 минут. Durable PostgreSQL inbox — проектное предложение, ещё не реализовано; срок хранения обработанных ключей нужно отличать от механизма recovery для processing/failed.
