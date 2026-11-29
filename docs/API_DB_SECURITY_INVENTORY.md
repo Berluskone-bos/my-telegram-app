@@ -422,3 +422,93 @@
 - `bot/widget-store.js`
 - `bot/product-image-storage.js`
 - `test/**/*.test.js`
+
+
+## 12. Трассировка DB adapter → callers (этап 1)
+
+Снимок трассировки: `main` после merge PR #294, commit `5159dc77e81c8868928bc496643226c6e05b5e96`.
+Проверены определения методов в `bot/db-adapter.js` и прямые callsites в `bot/bot.js`, `bot/courier-bot.js`, `bot/route-service.js`, `bot/order-history-routes.js`, `bot/referral-routes.js`, `bot/loyalty-routes.js`, `bot/order-stats.js`, `bot/summary.js`, `bot/route-date.js`, `bot/tracker.js`. Это первый проход по прямым вызовам, не доказательство отсутствия динамических/косвенных вызовов.
+
+### 12.1 Пользовательские данные — owner берётся из Telegram identity
+
+| DB method | Caller | Идентичность / scope в caller | SQL scope / предварительный статус |
+|---|---|---|---|
+| `getCustomerProfile` | `bot/bot.js:909–912` | `authenticatedTelegramUser(req).id` после проверки Telegram initData | `WHERE user_id = $1`; STATIC_REVIEWED |
+| `upsertCustomerProfile` | `bot/bot.js:922–927` | тот же authenticated user; ID не берётся из body | INSERT/UPSERT по user_id; STATIC_REVIEWED |
+| `getOrdersByUser` | `bot/order-history-routes.js:9` | `user.id` из authenticatedTelegramUser | `WHERE user_id = $1`; STATIC_REVIEWED |
+| `hideOrdersForUser` | `bot/order-history-routes.js:45` | `user.id` из authenticatedTelegramUser; номера заказов — только selector, не owner | UPDATE содержит одновременно `user_id = $1` и order_number; только терминальные статусы; STATIC_REVIEWED |
+| `getBonusSummary` | `bot/referral-routes.js:12` | authenticated Telegram user | все три выборки ledger ограничены user_id; STATIC_REVIEWED |
+| `getBonusBalance` | `bot/bot.js:335` | userId получен из подтверждённого Telegram-пользователя при расчёте заказа | `bonus_ledger.user_id = $1`; STATIC_REVIEWED |
+| `getLoyalty` / `getCustomerTurnover` | `bot/bot.js:295`, `bot/loyalty-routes.js:8` | authenticated Telegram user | turnover query ограничен `orders.user_id`; STATIC_REVIEWED |
+| `resolveReferrer` | `bot/bot.js:310`, `bot/referral-routes.js:41` | buyer ID — authenticated Telegram user; referrer code — входной параметр | проверяет существование buyer и сопоставляет referral data; STATIC_REVIEWED |
+| `getOrderByIdempotencyKey` | `bot/bot.js:1003` | userId берётся из уже проверенных данных заказа | SQL scope одновременно по user_id и idempotency_key; STATIC_REVIEWED |
+| `createOrder` | `bot/bot.js:610` | `v.data.userId = msg.from.id` до вызова DB adapter; валидатор получает Telegram sender | запись заказа использует переданный server-side user_id; тест `test/order-api.pg.test.js` подменяет body.userId и проверяет, что владельцем остаётся ID из подписанного initData; TESTED для данного сценария |
+
+Тестовые подтверждения:
+- `test/order-history.pg.test.js`: два разных Telegram пользователя; чужие заказы не попадают в историю; попытка скрыть чужой заказ пропускается; проверяются 401 для отсутствующей/поддельной подписи и минимизация полей ответа.
+- `test/order-api.pg.test.js`: отсутствующий/неверный initData отклоняется; body.userId не меняет владельца заказа; массовый DELETE заказов через публичный API возвращает 404.
+
+### 12.2 Курьеры и маршруты — Telegram sender → courier row → route ownership
+
+| DB method / группа | Caller | Проверка субъекта / объекта | Предварительный статус |
+|---|---|---|---|
+| `getCourierByTelegramId` | `bot/courier-bot.js` — множество callback/message handlers | Telegram ID берётся из `msg.from.id` / `query.from.id`; сам метод делает `SELECT * FROM couriers WHERE telegram_id = $1` и **не фильтрует** active/archive | GAP: проверить каждый callsite, что до чтения адресов/изменения состояния проверяются active/archive и ownership |
+| `getRouteByIdForCourier` | `bot/courier-bot.js` — карточки, callbacks, ETA, фото; `bot/route-service.js` | SQL одновременно требует `dr.id = routeId`, `dr.courier_id = courierId`, активного и неархивного courier | STATIC_REVIEWED |
+| `getRouteById` | `bot/courier-bot.js` и admin handlers | Сам метод не имеет owner predicate и возвращает stops вместе с персональными полями; должен вызываться только после courier ownership gate или admin permission | GAP: отдельно проверить каждый callsite, особенно callback handoff/transfer и route admin endpoints |
+| `updateCourier` | `bot/courier-bot.js:1323` | самообслуживание передаёт courierId из сохранённого conversation state и Telegram ID текущего отправителя | SQL требует совпадения одновременно id и telegram_id, active=true, archived_at IS NULL; разрешены только vehicle_type и license_plate; STATIC_REVIEWED |
+| `setCourierActive`, `archiveCourier`, `approveCourierReactivation` | admin routes `bot/courier-bot.js:1529, 1545, 1561` | `verifyAdmin` + `staff.manage` | DB methods не принимают actor/role и полагаются на HTTP middleware; STATIC_REVIEWED на маршруте, нужны негативные тесты на IDOR/role |
+| `requestCourierReactivation` | `bot/courier-bot.js:287` | Telegram ID текущего пользователя; token генерируется сервером | SQL ищет запись по Telegram ID и блокирует строку; STATIC_REVIEWED |
+| `activateCourier` | `bot/courier-bot.js:122` | ID и token из activation flow | UPDATE требует совпадения courier ID + activation_token + inactive; STATIC_REVIEWED |
+| `createCourier` | `bot/courier-bot.js:1293` | административный/регистрационный flow; нужно проверить полный state transition и actor | GAP: caller/роль и ограничения на telegram_id/activation_token проверить отдельно |
+| `recordRouteTransferRequest` | `bot/courier-bot.js:1272` | courier и route получены из проверенного текущего маршрута | DB проверяет route owner и активного courier; STATIC_REVIEWED |
+| `transferRemainingRoute` | `bot/route-service.js:145` → `db.transferRemainingRoute` | sourceRouteId/sourceCourierId и targetCourier поступают из route transfer flow; admin endpoint также имеет `verifyAdmin + routes.manage` | транзакционно проверяются source owner, active source/target, target availability и stop membership; STATIC_REVIEWED, нужны negative tests для подмены source/target IDs |
+| `createRoute` | `bot/route-service.js:74` | вызывается сервисом сборки маршрута; admin endpoint требует `routes.manage` | DB проверяет существование/доступность курьера и блокирует заказы/остановки в транзакции; STATIC_REVIEWED |
+| `markRouteHandoffStopReceived`, `confirmRouteHandoff` | `bot/courier-bot.js:617, 636` | Telegram sender → courier ID → expectedCourierId | DB проверяет route.courier_id, active courier, stop belongs to route; STATIC_REVIEWED |
+| `acceptRouteStop`, `startRouteIfAllAccepted`, `getRouteStopAtClient`, `setStopStage`, `failDeliveryStop`, `completeDeliveryStop`, `setStopEta`, `updateStopPhoto` | `bot/courier-bot.js` delivery callbacks/conversation handlers; ETA также `bot/route-service.js` | callback flow сначала проверяет текущего курьера и `getRouteByIdForCourier`; mutators получают expectedCourierId, а status-stage/completion/failure также expectedRouteId | DB mutators с переданным scope проверяют владельца маршрута и активность курьера; STATIC_REVIEWED для проверенных вызовов, требуется negative test matrix по каждому действию |
+| `rateCourierForStop` | `bot/bot.js:476` | Telegram callback sender ID передаётся как telegramUserId | DB join связывает stop → route → order owner и проверяет courierId; STATIC_REVIEWED |
+| `rateCourierForOrder` | `bot/tracker.js:79` | widget query: from.id должен совпасть с chat.id; widget message должен соответствовать chat/message; затем order.user_id должен совпасть с from.id и заказ быть доставлен | предварительная проверка есть в tracker; требуется подтвердить внутренний SQL owner predicate и добавить отдельный negative test; GAP |
+
+### 12.3 Административные и глобальные DB methods
+
+| DB methods | Caller / gate | Замечание |
+|---|---|---|
+| `getCouriers`, `getRoutes` | admin endpoints: `verifyAdmin` + `routes.manage` или `staff.manage`; затем response filtering | DB возвращает широкие строки; безопасность ответа зависит от `filterCouriersForRole`/`filterRoutesForRole`; проверить PII и activation_token |
+| `getOrdersPage`, `getOrderCustomers`, `getOrders`, `getOrderById` | admin endpoints `orders.view`, `customers.view`, `settings.manage`/dispatch | методы не имеют owner predicate; допустимо только при подтверждённой роли и field filtering |
+| `updateOrderStatus` | `bot/courier-bot.js:1761` admin API через `verifyAdmin + requireOrderStatusPermission`; `bot/bot.js:522` — callback ограничен `ADMIN_CHAT_ID` | DB защищает переходы статусов и транзакционные побочные эффекты, но не проверяет actor/permission самостоятельно |
+| `getDayStats`, `getAnalytics` | `bot/courier-bot.js` admin dispatch/analytics; `getKpi`, `getShopAnalytics`, `getOrderSeries`, `getOrderTotals` — `bot/order-stats.js` | административные агрегаты; проверить role matrix и допустимые диапазоны дат |
+| `getProducts`, `getAllProducts`, `getStockMovements`, `createProduct`, `updateProduct` | `bot/courier-bot.js` product/stock routes с `verifyAdmin` + permission; валидация через `product-validation.js`, response filtering по роли | DB adapter не проверяет роль; закупочные поля и складские поля должны оставаться за соответствующими permissions |
+| `getProductById`, `getPublicCatalog` | `bot/bot.js` public order/catalog flow | публичный каталог использует явный SELECT allowlist; `getProductById` возвращает активный товар целиком и требует проверить, что вызывающий public flow использует только разрешённые поля |
+| `getSettings`, `getDiscountByCode`, `getZoneByCode`, `getZones`, `getLoyaltyTiers` | серверные order/referral/loyalty flows или admin settings endpoints | глобальные справочные данные; проверить отсутствие приватных ключей/секретов в settings |
+| `getDaySummary` | `bot/summary.js` background/admin summary service | внутренний агрегат, не пользовательский endpoint |
+| `deleteAllOrders` | прямой HTTP route не найден; тест `test/order-api.pg.test.js` подтверждает 404 для `DELETE /api/orders` | destructive helper остаётся методом singleton DB adapter; GAP: ограничить экспорт/доступ и добавить тест, что production handlers не могут его вызвать |
+| `seedProductsFromCatalog` | `bot/bot.js:1103` startup/init flow | служебная операция первичного наполнения, должна оставаться вне пользовательских endpoints |
+
+### 12.4 Подтверждённые механизмы и оставшиеся пробелы
+
+Подтверждено чтением кода:
+- Telegram user-scoped API получает user ID через `authenticatedTelegramUser`, а не из произвольного query/body.
+- SQL истории заказов и сокрытия заказов включает `user_id` в WHERE.
+- `getRouteByIdForCourier` включает route ID, courier ID и active/archive predicate в одном SQL.
+- `updateCourier` ограничивает самообслуживание одновременно courier ID + Telegram ID и allowlist двух полей.
+- Курьерские mutators для этапов/доставки принимают expectedCourierId/expectedRouteId; проверенные callsites передают эти параметры.
+- `updateOrderStatus` ограничивает допустимые переходы и выполняет складские/маршрутные изменения в транзакции; actor authorization находится на вызывающем слое.
+
+Открытые GAP:
+1. Для всех callsites `getCourierByTelegramId` доказать проверку active/archive до любого действия; сам метод возвращает и архивные/неактивные записи.
+2. Проверить все вызовы `getRouteById`: метод не ограничивает courier ownership и возвращает PII маршрута.
+3. Проверить все прямые вызовы `getProductById`: метод возвращает `SELECT *`, в отличие от allowlisted `getPublicCatalog`.
+4. Проверить `getCouriers`/широкие admin выборки: activation_token, Telegram IDs, телефоны и role-based response filters.
+5. Проверить `createCourier`, `deleteAllOrders` и все методы без actor аргумента на невозможность вызова из неавторизованного контекста.
+6. Подтвердить owner SQL внутри `rateCourierForOrder` и добавить тест с чужим Telegram user/widget.
+7. Сопоставить каждый метод с конкретными assertions теста; не считать тест покрытием только по имени файла.
+
+## 13. Следующий пакет тестов — DB adapter caller scope
+
+- [ ] Два Telegram пользователя: подмена userId в body/query не даёт прочитать профиль, бонусы, loyalty, историю и idempotency result другого пользователя.
+- [ ] Чужой/архивный/неактивный courier не может читать маршрут, адреса, телефоны, фото, ETA или менять stop state.
+- [ ] Чужой routeId + stopId из другого route не проходит для accept/enroute/arrived/fail/complete/handoff/photo/ETA.
+- [ ] Подмена courierId/sourceRouteId/targetCourierId при передаче маршрута отклоняется без побочных записей.
+- [ ] `getOrderById` и `updateOrderStatus` недоступны ролям без соответствующих permissions; тестировать существующий и чужой order ID.
+- [ ] Публичные product endpoints не раскрывают cost_price, supplier, internal notes и иные внутренние поля.
+- [ ] Widget rating: чужой chat/from, чужой order, stale widget и повторная оценка отклоняются.
+- [ ] `deleteAllOrders` не вызывается ни одним production route/handler; destructive helper изолирован от runtime API.
