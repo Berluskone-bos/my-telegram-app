@@ -1178,7 +1178,7 @@ async function handleDeliveryResult(routeId, stopId, status, chatId, callbackQue
     if (status !== 'failed') return;
 
     if (reason === 'Другое') {
-        // Просим написать причину; ответ ловит один общий обработчик сообщений (pendingReasons), а не «следующее любое сообщение».
+        // Просим написать причину; ответ ловит общий обработчик только от того же Telegram user ID.
         await telegramState.setPendingReason(chatId, courierTelegramId, { routeId, stopId, messageId: routeMessageId, courierTelegramId, at: Date.now() });
         toast('Напишите причину одним сообщением');
         const text = `<b>Заказ №${stop.stop_number} ${escapeHtml(stop.order_number || '')}: причина недоставки</b>\nНапишите причину ответным сообщением.`;
@@ -1242,7 +1242,7 @@ if (bot) {
         const telegramId = msg.from.id;
         const command = typeof msg.text === 'string' && /^\/([a-z0-9_]+)(?:@[a-z0-9_]+)?(?:\s|$)/i.exec(msg.text);
         if (command) {
-            await telegramState.clearPendingReason(chatId, query.from.id);
+            await telegramState.clearPendingReason(chatId, telegramId);
             if (!['start', 'car'].includes(command[1].toLowerCase())) await telegramState.clear(chatId, telegramId);
             return;
         }
