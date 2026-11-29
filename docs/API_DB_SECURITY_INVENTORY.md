@@ -758,3 +758,14 @@ PR #305 добавляет интеграционный тест с PostgreSQL �
 - Added PostgreSQL tests for cross-instance reads, bot/user isolation, atomic take, pending-reason persistence, and expiration. Existing courier message handler tests now clean up persisted test state.
 - Scope boundary: this closes courier conversation/pending-reason persistence only. Main-bot `update_id` dedupe is still an in-memory Map, and courier webhook still has no durable update inbox. Do not describe webhook delivery as exactly-once; that requires a separate durable inbox/handler completion design.
 
+## 18. Durable Telegram webhook update inbox (PR #307 — in progress)
+
+- Main and courier webhook updates are persisted in PostgreSQL table `telegram_update_inbox`, keyed by `bot_name + update_id`; the two bots cannot collide.
+- A claim uses a database lease token and expiry. A concurrent delivery of an update already being processed receives HTTP 503 so Telegram can retry; a completed duplicate receives HTTP 200 without re-running handlers.
+- Failed handlers release the lease and return HTTP 500. Expired processing leases can be reclaimed on a subsequent Telegram retry. The webhook responds HTTP 200 only after the actual async handlers complete and the inbox row is marked done.
+- `createTrackedUpdateProcessor` wraps `bot.on` and `bot.onText` handlers using AsyncLocalStorage and drains the promises started by the current update. This addresses node-telegram-bot-api's EventEmitter behavior, which does not await async event listeners.
+- Main-bot `widget_query` is processed through the same inbox, and its handler promise is awaited explicitly.
+- Raw update JSONB is cleared on success or failure; only status, attempt count, error code, and update identity remain for 24 hours. Error messages and Telegram payload contents are not stored in logs or the inbox error column.
+- PostgreSQL migration is additive and idempotent. Tests cover async handler completion/failure, concurrent update contexts, duplicate deliveries, bot isolation, retry after failure, lease recovery, stale lease-token rejection, and payload clearing.
+- Delivery semantics are at-least-once across Telegram retries. The inbox prevents concurrent/duplicate completed processing within retention, but cannot make external Telegram sends exactly-once. Side effects that happen before a handler failure may be repeated; use transactional outbox/idempotent DB transitions for those boundaries.
+- Lease recovery is activated by a subsequent Telegram retry; this implementation does not add an independent background replay worker. If Telegram stops retrying, an expired inbox row remains available for operational inspection but is not autonomously replayed.
