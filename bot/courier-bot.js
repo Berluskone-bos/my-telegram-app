@@ -1362,11 +1362,11 @@ if (bot) {
             }
         }
 
-        const pending = await telegramState.getPendingReason(chatId, telegramId);
-        if (!pending || !msg.text) return;
-        if (Date.now() - pending.at > 15 * 60_000) { await telegramState.clearPendingReason(chatId, telegramId); return; }
+        if (!msg.text) return;
+        // Atomic take: two parallel updates cannot both consume the same pending reason.
+        const pending = await telegramState.takePendingReason(chatId, telegramId);
+        if (!pending || Date.now() - pending.at > 15 * 60_000) return;
         if (String(telegramId) !== String(pending.courierTelegramId || '')) return;
-        await telegramState.clearPendingReason(chatId, telegramId);
         const reason = msg.text.trim().slice(0, 300);
         await handleDeliveryResult(pending.routeId, pending.stopId, 'failed', chatId, null,
             reason === 'Другое' ? 'Другое (без пояснения)' : reason, pending.messageId, telegramId);
