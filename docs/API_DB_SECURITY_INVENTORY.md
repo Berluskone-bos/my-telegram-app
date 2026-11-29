@@ -758,7 +758,7 @@ PR #305 добавляет интеграционный тест с PostgreSQL �
 - Added PostgreSQL tests for cross-instance reads, bot/user isolation, atomic take, pending-reason persistence, and expiration. Existing courier message handler tests now clean up persisted test state.
 - Scope boundary at the time PR #306 was merged: only courier conversation/pending-reason persistence had been completed. The webhook replay gap is addressed separately in section 18 (PR #307); delivery still remains at-least-once, not exactly-once.
 
-## 18. Durable Telegram webhook update inbox (PR #307 — in progress)
+## 18. Durable Telegram webhook update inbox (PR #307 — merged and deployed; merge commit b25f68c2093291c54c60d5e68d5e6e542bb1b182)
 
 - Main and courier webhook updates are persisted in PostgreSQL table `telegram_update_inbox`, keyed by `bot_name + update_id`; the two bots cannot collide.
 - A claim uses a database lease token and expiry; active handlers renew the lease every 60 seconds. A concurrent delivery of an update already being processed receives HTTP 503 so Telegram can retry; a completed duplicate receives HTTP 200 without re-running handlers.
@@ -769,3 +769,20 @@ PR #305 добавляет интеграционный тест с PostgreSQL �
 - PostgreSQL migration is additive and idempotent. Tests cover async handler completion/failure, concurrent update contexts, duplicate deliveries, bot isolation, retry after failure, lease recovery, stale lease-token rejection, and payload clearing.
 - Delivery semantics are at-least-once across Telegram retries. The inbox prevents concurrent/duplicate completed processing within retention, but cannot make external Telegram sends exactly-once. Side effects that happen before a handler failure may be repeated; use transactional outbox/idempotent DB transitions for those boundaries.
 - Lease recovery is activated by a subsequent Telegram retry; this implementation does not add an independent background replay worker. If Telegram stops retrying, an expired inbox row remains available for operational inspection but is not autonomously replayed.
+
+
+## 19. Retry-safe courier conversation state (PR #309 — in progress)
+
+PR #308 closed the pending delivery-reason loss window and was merged with commit `a3f639a9742a933e71cfb3bac475a839e9459bc8`; the user confirmed production deployment.
+
+The follow-up review found that the shared courier conversation dispatcher still used destructive `telegramState.take()` before processing registration, vehicle changes, route-issue handoff location, and photo-order binding. A transient PostgreSQL failure could therefore consume the state before the business operation committed.
+
+Changes prepared on branch `reliability/courier-conversation-retry-safety`:
+- Read conversation state non-destructively and clear it only after a terminal/successful handler result.
+- Registration uses the unique Telegram ID as an idempotency key: before creating, it checks for an existing courier; after a create error it checks again to handle a replay/race after commit. If no committed record exists, the error is propagated to the durable inbox for retry.
+- Vehicle update is repeatable under the same courier ID + Telegram ID scope; transient DB errors propagate while the state remains.
+- Photo binding retains state across transient DB errors; the existing DB mutator still requires route ownership, active courier, and stop membership.
+- Route-issue notification now uses a stable outbox deduplication key instead of a timestamp-derived key, so replay does not enqueue duplicate admin messages.
+- Handler-level PostgreSQL tests simulate one-time ECONNRESET during registration and vehicle update and assert state retention/replay.
+
+Remaining verification for this PR: full photo and route-issue failure/replay tests, CI, and mergeability. Do not mark production deployed until the user confirms after merge.
