@@ -29,7 +29,7 @@ test('Telegram update inbox: duplicate protection, lease recovery, retry and bot
     assert.equal(await inbox.complete('main', updateId, first.leaseToken), true);
     assert.equal(await inbox.complete('main', updateId, first.leaseToken), false, 'старый lease token нельзя применить повторно');
 
-    const duplicate = await inbox.claim('main', updateId, payload);
+    const duplicate = await inbox.claim('main', updateId, payloadFor(updateId));
     assert.equal(duplicate.status, 'done', 'завершённое обновление не запускается повторно');
 
     const retryId = String(Number(updateId) + 1);
