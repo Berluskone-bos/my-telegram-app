@@ -55,9 +55,14 @@ function createTrackedUpdateProcessor(bot) {
     async function processUpdate(update) {
         const context = { pending: new Set(), errors: [] };
         await contextStorage.run(context, async () => {
-            await originalProcessUpdate(update);
+            try {
+                await originalProcessUpdate(update);
+            } catch (error) {
+                context.errors.push(error);
+            }
             // EventEmitter does not await async listeners. Drain every promise
-            // registered synchronously while processUpdate dispatched this update.
+            // registered synchronously while processUpdate dispatched this update,
+            // even if dispatch itself raised an error after starting a handler.
             while (context.pending.size) {
                 await Promise.allSettled(Array.from(context.pending));
             }
