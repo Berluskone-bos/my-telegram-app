@@ -1364,8 +1364,9 @@ if (bot) {
 
         if (!msg.text) return;
         // Atomic take: two parallel updates cannot both consume the same pending reason.
-        const pending = await telegramState.takePendingReason(chatId, telegramId);
-        if (!pending || Date.now() - pending.at > 15 * 60_000) return;
+        const pendingState = await telegramState.takePendingReason(chatId, telegramId);
+        const pending = pendingState?.payload;
+        if (!pending || !Number.isFinite(Number(pending.at)) || Date.now() - Number(pending.at) > 15 * 60_000) return;
         if (String(telegramId) !== String(pending.courierTelegramId || '')) return;
         const reason = msg.text.trim().slice(0, 300);
         await handleDeliveryResult(pending.routeId, pending.stopId, 'failed', chatId, null,
