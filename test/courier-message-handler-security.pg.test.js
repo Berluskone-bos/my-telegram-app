@@ -61,7 +61,7 @@ test('courier message handlers: чужой sender не потребляет ре
         }
         return originalCreateCourier.apply(dbAdapter, args);
     };
-    const registrationMessage = msg(ownerId, ownerId, 'Иванов Иван\\n+7 (999) 123-45-67\\nлегковая');
+    const registrationMessage = msg(ownerId, ownerId, 'Иванов Иван\n+7 (999) 123-45-67\nлегковая');
     await assert.rejects(runMessage(registrationMessage), /simulated registration ECONNRESET/);
     assert.equal((await stateStore.get(ownerId, ownerId))?.type, 'registration', 'регистрация сохраняется после временной ошибки БД');
     await runMessage(registrationMessage);
