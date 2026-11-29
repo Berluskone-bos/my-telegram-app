@@ -781,8 +781,8 @@ Changes prepared on branch `reliability/courier-conversation-retry-safety`:
 - Read conversation state non-destructively and clear it only after a terminal/successful handler result.
 - Registration uses the unique Telegram ID as an idempotency key: before creating, it checks for an existing courier; after a create error it checks again to handle a replay/race after commit. If no committed record exists, the error is propagated to the durable inbox for retry.
 - Vehicle update is repeatable under the same courier ID + Telegram ID scope; transient DB errors propagate while the state remains.
-- Photo binding retains state across transient DB errors; the existing DB mutator still requires route ownership, active courier, and stop membership.
-- Route-issue notification now uses a stable outbox deduplication key instead of a timestamp-derived key, so replay does not enqueue duplicate admin messages.
-- Handler-level PostgreSQL tests simulate one-time ECONNRESET during registration and vehicle update and assert state retention/replay.
+- Photo binding retains state across transient DB errors; the DB mutator requires route ownership, active courier, and stop membership. Repeating the same file ID now succeeds idempotently; a different file cannot overwrite an existing attachment.
+- Route-issue request is idempotent for the same reason/location pair; a concurrent different location cannot overwrite the first committed request. Admin notification uses a stable outbox deduplication key.
+- Handler-level PostgreSQL tests simulate one-time ECONNRESET during registration and vehicle update and assert state retention/replay. DB tests cover same/different route issue replay and same/different photo file ID.
 
-Remaining verification for this PR: full photo and route-issue failure/replay tests, CI, and mergeability. Do not mark production deployed until the user confirms after merge.
+Remaining verification: CI and mergeability. Full handler-level failure/replay tests for route-issue and photo remain a possible follow-up; do not mark production deployed until the user confirms after merge.
