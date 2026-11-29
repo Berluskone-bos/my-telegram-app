@@ -1062,7 +1062,7 @@ app.post(WEBHOOK_PATH, async (req, res) => {
     const heartbeat = setInterval(() => {
         telegramInbox.renew('main', updateId, claim.leaseToken).then(renewed => {
             if (!renewed) console.warn('[WEBHOOK] processing lease is no longer owned for update', updateId);
-        }).catch(error => console.error('[WEBHOOK] lease heartbeat failed:', sanitizeLog(error.message)););
+        }).catch(error => console.error('[WEBHOOK] lease heartbeat failed:', sanitizeLog(error.message)));
     }, 60_000);
     heartbeat.unref?.();
 
