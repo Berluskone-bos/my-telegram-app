@@ -23,7 +23,7 @@ test('Telegram update inbox: duplicate protection, lease recovery, retry and bot
     assert.equal(first.status, 'claimed');
     assert.equal(first.attempts, 1);
 
-    const concurrent = await inbox.claim('main', updateId, payload);
+    const concurrent = await inbox.claim('main', updateId, payloadFor(updateId));
     assert.equal(concurrent.status, 'busy', 'активная аренда блокирует параллельный обработчик');
 
     assert.equal(await inbox.complete('main', updateId, first.leaseToken), true);
@@ -37,7 +37,7 @@ test('Telegram update inbox: duplicate protection, lease recovery, retry and bot
     assert.equal(failed.status, 'claimed');
     assert.equal(await inbox.fail('courier', retryId, failed.leaseToken, Object.assign(new Error('safe test error'), { code: 'TEST_RETRY' })), true);
 
-    const retry = await inbox.claim('courier', retryId, payload);
+    const retry = await inbox.claim('courier', retryId, payloadFor(retryId));
     assert.equal(retry.status, 'claimed');
     assert.equal(retry.attempts, 2);
     assert.equal(await inbox.complete('courier', retryId, failed.leaseToken), false, 'устаревший токен не завершает новую попытку');
@@ -53,7 +53,7 @@ test('Telegram update inbox: duplicate protection, lease recovery, retry and bot
         "UPDATE telegram_update_inbox SET locked_until = NOW() - INTERVAL '1 second' WHERE bot_name = 'main' AND update_id = $1",
         [leaseId]
     );
-    const recovered = await inbox.claim('main', leaseId, payload);
+    const recovered = await inbox.claim('main', leaseId, payloadFor(leaseId));
     assert.equal(recovered.status, 'claimed', 'истёкшую аренду можно безопасно перехватить');
     assert.equal(recovered.attempts, 2);
     await inbox.fail('main', leaseId, recovered.leaseToken, new Error('cleanup'));
