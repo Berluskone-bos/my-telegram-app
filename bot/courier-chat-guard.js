@@ -7,7 +7,7 @@ function telegramCommandPattern(command) {
     if (typeof command !== 'string' || !/^[a-z0-9_]{1,32}$/i.test(command)) {
         throw new TypeError('Invalid Telegram command name');
     }
-    return new RegExp('^\\\\/' + command + '(?:@[a-z0-9_]+)?(?:\\\\s|$)', 'i');
+    return new RegExp('^\\/' + command + '(?:@[a-z0-9_]+)?(?:\\s|$)', 'i');
 }
 
 function isPrivateCourierMessage(message) {
