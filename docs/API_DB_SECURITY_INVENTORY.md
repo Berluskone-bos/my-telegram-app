@@ -500,7 +500,8 @@
 4. Проверить `getCouriers`/широкие admin выборки: activation_token, Telegram IDs, телефоны и role-based response filters.
 5. Проверить `createCourier`, `deleteAllOrders` и все методы без actor аргумента на невозможность вызова из неавторизованного контекста.
 6. Подтвердить owner SQL внутри `rateCourierForOrder` и добавить тест с чужим Telegram user/widget.
-7. Сопоставить каждый метод с конкретными assertions теста; не считать тест покрытием только по имени файла.
+7. Проверить production-конфигурацию TRUST_CLIENT_PRICES: код завершает процесс при NODE_ENV=production и TRUST_CLIENT_PRICES=true; дополнительно подтвердить это конфигурационным тестом.
+8. Сопоставить каждый метод с конкретными assertions теста; не считать тест покрытием только по имени файла.
 
 ## 13. Следующий пакет тестов — DB adapter caller scope
 
@@ -512,3 +513,10 @@
 - [ ] Публичные product endpoints не раскрывают cost_price, supplier, internal notes и иные внутренние поля.
 - [ ] Widget rating: чужой chat/from, чужой order, stale widget и повторная оценка отклоняются.
 - [ ] `deleteAllOrders` не вызывается ни одним production route/handler; destructive helper изолирован от runtime API.
+
+
+Дополнительная проверка конфигурации цен:
+- `bot/bot.js` задаёт `TRUST_CLIENT_PRICES` только при точном значении `true`.
+- Если одновременно `NODE_ENV=production` и `TRUST_CLIENT_PRICES=true`, процесс завершает запуск с SECURITY error.
+- В обычном режиме цена/имя/объём товара берутся через `getProductById(productId)` из PostgreSQL; входная цена клиента не используется.
+- Статус: STATIC_REVIEWED; отдельный тест на production fail-fast ещё не найден и остаётся GAP.
