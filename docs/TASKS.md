@@ -1506,7 +1506,8 @@
 
 ## Telegram state hardening — follow-up
 - [x] Persist courier conversations and pending delivery reasons in PostgreSQL; scope by bot/chat/user and enforce TTL.
-- [x] Make conversation/pending-reason take atomic across bot instances.
+- [x] Make courier conversation take atomic across bot instances.
+- [x] Keep pending delivery reason until the failure transaction commits; retry same webhook update after transient failure (PR #308).
 - [x] Add integration tests for multi-instance visibility, owner isolation, atomic consumption, and expiry.
 - [ ] Implement durable Telegram `update_id` inbox/deduplication for main and courier webhooks. Must await actual async handler completion; do not mark updates complete immediately after `processUpdate()`.
 - [ ] Define retry/lease semantics for interrupted webhook processing and document at-least-once side-effect boundaries; do not claim exactly-once Telegram side effects without transactional idempotency.
@@ -1518,4 +1519,13 @@
 - [x] Route main-bot widget_query through the same durable inbox and await its handler.
 - [x] Add unit and PostgreSQL tests for handler completion, rejection, concurrent contexts, duplicate delivery, retry, lease recovery, bot isolation, and stale tokens.
 - [ ] Verify all required CI checks; merge only after green CI and PR mergeability.
-- [ ] After merge, wait for production deployment confirmation before continuing to handler idempotency review.
+- [x] PR #307 merged and production deployment confirmed; proceed with handler-level retry/idempotency review.
+
+
+## Handler retry safety — PR #308
+- [x] Reproduce the crash window caused by deleting pending delivery reason before DB mutation.
+- [x] Preserve pending reason until `failDeliveryStop` returns a terminal result.
+- [x] Propagate transient DB failure from text handler so durable inbox retries the update.
+- [x] Add PostgreSQL regression test: first attempt fails, state remains, same update replay succeeds, outbox stays unique.
+- [ ] Verify all required CI checks; merge only after green CI and PR mergeability.
+- [ ] After deployment, continue with registration, vehicle edit, route issue, and photo conversation-state retry semantics.

@@ -1329,4 +1329,12 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Added tracked Telegram update processor that wraps bot.on and bot.onText and awaits async handler promises before acknowledging webhook; widget_query is awaited directly.
 - Webhook returns 200 only for already-completed duplicates or after successful handler completion; active leases return 503, handler failures return 500, and expired leases can be reclaimed on Telegram retry.
 - Delivery remains at-least-once, not exactly-once. Side effects completed before a later handler error may repeat; an independent replay worker is not included.
-- Branch: security/durable-telegram-update-inbox; PR to be opened after implementation and checks review.
+- PR #307 merged with commit b25f68c2093291c54c60d5e68d5e6e542bb1b182; user confirmed successful production deployment.
+
+
+## 29.11.2026 — retry-safe courier pending reason (PR #308 in progress)
+- Fixed a loss window in courier free-text delivery failure: pending reason is read (not deleted) before DB mutation and cleared only after `failDeliveryStop` returns a terminal result.
+- Transient DB errors from the text-message handler are rethrown so the durable Telegram inbox returns 500 and Telegram retries the same update. A replay after a committed transaction receives idempotent `already`, then clears the pending state without a second outbox event.
+- Added PostgreSQL handler regression test with a simulated one-time ECONNRESET: first attempt fails and preserves state/order status; replay succeeds, clears state, and leaves one admin and one client notification.
+- Other conversation types still use destructive `take()` before processing and remain a follow-up review item.
+- Branch: reliability/pending-reason-retry-safety.
