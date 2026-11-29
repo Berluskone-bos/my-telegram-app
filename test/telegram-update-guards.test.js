@@ -11,13 +11,13 @@ test('main bot admin cancellation accepts only the configured Telegram sender', 
     assert.equal(isTrustedAdminSender(null, '4242'), false);
 });
 
-test('Web App order identity overrides payload userId with the private Telegram sender', () => {
+test('Web App order identity overrides payload userId and userName with the private Telegram sender', () => {
     const bound = bindWebAppOrderIdentity(
         { type: 'order', userId: 9999, userName: 'Клиент из payload' },
         { from: { id: 777005, first_name: 'Тест' }, chat: { id: 777005, type: 'private' } }
     );
     assert.equal(bound.userId, 777005);
-    assert.equal(bound.userName, 'Клиент из payload');
+    assert.equal(bound.userName, 'Тест');
 });
 
 test('Web App order identity rejects missing sender, group chat and chat/from mismatch', () => {
