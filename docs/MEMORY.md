@@ -1255,3 +1255,11 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 
 
 Дополнение к DB trace PR #295: SQL внутри rateCourierForOrder проверен — order_number дополнительно ограничен orders.user_id = telegramUserId, затем вызывается rateCourierForStop. Tracker проверяет chat/from, привязку widget message и owner заказа; нужен отдельный отрицательный тест. TRUST_CLIENT_PRICES=true запрещён в NODE_ENV=production через process.exit(1); конфигурационный тест остаётся задачей.
+
+
+## 29.11.2026 — direct SQL inventory
+- После merge PR #295 (main ee000eae73fec828ab462466e66403b2f4fab49c) проведён первый проход по прямым pool.query/client.query вне DB adapter.
+- Проверены runtime-модули outbox, partsapi-cache, admin-dashboard, workspace-calendar, admin-auth, oil-routes, cancel-flow, tracker и courier-bot.
+- Подтверждено: workspace self-update имеет owner predicate id + kind='task' + assigned_to; календарная выборка ограничивает workspace_items по роли/назначению; tracker связывает widget message/chat/from и owner заказа.
+- Потенциальные policy gaps: stock movement aggregates доступны через workspace.view без явной inventory.view; внутренний outbox edit_stop_id/payload требует полного аудита producers; order lookup courier-bot.js:142 требует подтверждения предшествующего route ownership gate; system-status last_error требует проверки на PII/secrets.
+- Документированы раздел 14 inventory и follow-up задачи. PR #296 — документационный этап, код приложения не изменён.
