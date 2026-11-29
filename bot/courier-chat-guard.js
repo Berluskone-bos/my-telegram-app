@@ -1,6 +1,15 @@
 'use strict';
 
 // Курьерский бот работает только в личном чате: ID личного чата Telegram совпадает с user ID.
+// Команда должна занимать начало сообщения и завершаться пробелом/концом строки.
+// Поддерживаем стандартный Telegram суффикс @botname, но не допускаем частичные совпадения.
+function telegramCommandPattern(command) {
+    if (typeof command !== 'string' || !/^[a-z0-9_]{1,32}$/i.test(command)) {
+        throw new TypeError('Invalid Telegram command name');
+    }
+    return new RegExp('^\\\\/' + command + '(?:@[a-z0-9_]+)?(?:\\\\s|$)', 'i');
+}
+
 function isPrivateCourierMessage(message) {
     return Boolean(message
         && message.chat
@@ -23,4 +32,4 @@ function isSameTelegramSender(message, originalMessage) {
         && String(message.from.id) === String(originalMessage.from.id));
 }
 
-module.exports = { isPrivateCourierMessage, isPrivateCourierCallback, isSameTelegramSender };
+module.exports = { telegramCommandPattern, isPrivateCourierMessage, isPrivateCourierCallback, isSameTelegramSender };
