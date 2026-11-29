@@ -1513,7 +1513,7 @@
 
 ## Telegram durable webhook inbox — PR #307
 - [x] Add PostgreSQL inbox keyed by bot name and Telegram update_id with bounded retention.
-- [x] Add lease token, duplicate/busy handling, retryable failed state, and expired-lease recovery.
+- [x] Add database lease ownership, duplicate-delivery handling, retryable failures, and recovery after lease expiry.
 - [x] Track and await asynchronous main/courier Telegram event and text handlers before acknowledging webhook.
 - [x] Route main-bot widget_query through the same durable inbox and await its handler.
 - [x] Add unit and PostgreSQL tests for handler completion, rejection, concurrent contexts, duplicate delivery, retry, lease recovery, bot isolation, and stale tokens.
