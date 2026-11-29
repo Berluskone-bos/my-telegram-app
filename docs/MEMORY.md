@@ -1286,9 +1286,9 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 
 ## 29.11.2026 — handler-level Telegram security tests
 - PR #299 объединён: добавлен PostgreSQL handler-level test для adminBot callbacks; посторонний sender не запускает activation/cancel DB methods, заказ и Telegram side effects остаются без изменений.
-- PR #301 открыт: тесты проходят через реальный webhook /webhook/main и handlers основного bot; проверяют чужой cancel callback, Web App spoofed userId/userName, missing sender, private chat mismatch и group chat.
+- PR #301 объединён и внедрён: тесты проходят через реальный webhook /webhook/main и handlers основного bot; проверяют чужой cancel callback, Web App spoofed userId/userName, missing sender, private chat mismatch и group chat.
 - В ходе тестирования найдено и исправляется доверие к userName из Web App JSON: bindWebAppOrderIdentity должен брать и userId, и userName из проверенного Telegram sender. Обновлён unit-test контракт.
-- В widgets.pg.test.js уже покрыты чужой from/chat, оценка до доставки, malformed rating и duplicate rating; stale widget message и widget-to-foreign-order binding остаются отдельными тестами.
+- PR #302 объединён и внедрён: widgets.pg.test.js покрывает stale widget message и widget-to-foreign-order binding; попытка чужого пользователя не меняет rating_count.
 - Дедупликация webhook update_id сейчас process-local Map TTL 10 минут. Durable PostgreSQL inbox — проектное предложение, ещё не реализовано; срок хранения обработанных ключей нужно отличать от механизма recovery для processing/failed.
 
 
@@ -1297,10 +1297,11 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Main bot public commands отвечают статическим текстом и ссылкой на Mini App; заказные данные через них не выдаются. Web App identity закреплена за Telegram sender в PR #301.
 - Admin bot /summary ограничен trusted admin и отправляет сводку в настроенный ADMIN_CHAT_ID; admin callbacks закрыты handler-level tests PR #299.
 - Courier bot commands/message/photo принимают только private chat с chat.id = from.id; data routes выдаются активному курьеру через scoped reads. Registration creates inactive courier; profile update has expected Telegram ID and field allowlist; photo order binding and delayed reason re-check route owner.
-- Найден command matching hardening GAP: courier onText regex are not anchored to the entire message. Это не IDOR, но позволяет подстрочным совпадениям вызвать команду; запланированы anchored patterns + tests.
-- Registration handler checks minimum line count, but explicit application-level format/length validation for name/phone/vehicle is not evident; add validation and negative tests.
+- PR #303 закрывает command matching hardening: courier onText используют строгие шаблоны границ команды и optional @botname.
+- PR #304 добавляет прикладную валидацию имени/телефона/транспорта/госномера и HTML escaping пользовательских значений в admin notification.
+- PR #305 добавляет handler-level tests: посторонний sender не потребляет registration state, не меняет courier profile и не начинает photo flow в чужом чате.
 - Conversation stores are process-local with 15-minute TTL; loss on restart / no cross-replica sharing is a resilience limitation, not an authorization bypass.
-- Полная карта и статусы: docs/API_DB_SECURITY_INVENTORY.md, раздел 16.7.
+- Полная карта и статусы: docs/API_DB_SECURITY_INVENTORY.md, разделы 16.7–16.9.
 
 
 ## 29.11.2026 — courier input validation
@@ -1309,3 +1310,10 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Поля пользовательской заявки экранируются перед вставкой в HTML-уведомление администратора.
 - Добавлены unit tests для корректного ввода, длины, phone digit count, управляющих/HTML-подобных символов.
 - Conversation stores остаются process-local с TTL 15 минут; это resilience limitation, которую нужно пересмотреть до multi-replica.
+
+
+## 29.11.2026 — courier message handler tests
+- Добавлен test/courier-message-handler-security.pg.test.js: настоящий courier-bot message/photo handlers с fake Telegram transport и PostgreSQL.
+- Проверено: foreign sender не потребляет registration state; mismatched chat/from отклоняется; регистрация создаёт неактивную запись владельца; foreign sender не может обновить профиль через /car; photo handler отклоняет несовпадающий sender/chat до начала photo flow.
+- Полная DB-проверка привязки photo_file_id к stop другого маршрута уже есть в courier-guard.pg.test.js; новая проверка дополняет её sender-level guard.
+- Следующая отдельная задача: durable Telegram update inbox и устойчивое состояние диалогов при restart/multi-replica; текущая Map остаётся process-local.
