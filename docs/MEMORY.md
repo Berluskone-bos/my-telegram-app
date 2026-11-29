@@ -1332,9 +1332,17 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - PR #307 merged with commit b25f68c2093291c54c60d5e68d5e6e542bb1b182; user confirmed successful production deployment.
 
 
-## 29.11.2026 — retry-safe courier pending reason (PR #308 in progress)
+## 29.11.2026 — retry-safe courier pending reason (PR #308 merged and deployed)
 - Fixed a loss window in courier free-text delivery failure: pending reason is read (not deleted) before DB mutation and cleared only after `failDeliveryStop` returns a terminal result.
 - Transient DB errors from the text-message handler are rethrown so the durable Telegram inbox returns 500 and Telegram retries the same update. A replay after a committed transaction receives idempotent `already`, then clears the pending state without a second outbox event.
 - Added PostgreSQL handler regression test with a simulated one-time ECONNRESET: first attempt fails and preserves state/order status; replay succeeds, clears state, and leaves one admin and one client notification.
 - Other conversation types still use destructive `take()` before processing and remain a follow-up review item.
 - Branch: reliability/pending-reason-retry-safety.
+
+
+## 29.11.2026 — courier conversation retry safety (PR #309 in progress)
+- PR #308 was merged with commit a3f639a9742a933e71cfb3bac475a839e9459bc8; user confirmed successful production deployment.
+- Follow-up review found destructive telegramState.take() in the shared courier message handler could consume registration/car/route_issue_location/photo_order state before the DB operation completed.
+- PR #309 changes dispatcher to non-destructive get() and clears state only after terminal/successful processing. Registration uses Telegram ID uniqueness to detect a committed replay; vehicle updates are naturally repeatable with the same owner scope. Route-issue admin notification uses a stable outbox dedup key.
+- PostgreSQL handler tests simulate transient ECONNRESET during registration and vehicle update, asserting state remains and same message replay succeeds.
+- Branch: reliability/courier-conversation-retry-safety. Still needs route-issue and photo failure/replay tests, CI green, merge, and separate production deployment confirmation.
