@@ -3,14 +3,14 @@
 const { AsyncLocalStorage } = require('node:async_hooks');
 
 function createTrackedUpdateProcessor(bot) {
-    if (!bot || typeof bot.processUpdate !== 'function' || typeof bot.on !== 'function') {
-        throw new TypeError('A Telegram bot instance is required');
+    if (!bot || typeof bot.on !== 'function') {
+        throw new TypeError('A Telegram bot with event registration is required');
     }
 
     const contextStorage = new AsyncLocalStorage();
     const originalOn = bot.on;
     const originalOnText = typeof bot.onText === 'function' ? bot.onText : null;
-    const originalProcessUpdate = bot.processUpdate.bind(bot);
+    const originalProcessUpdate = typeof bot.processUpdate === 'function' ? bot.processUpdate.bind(bot) : null;
 
     function wrapHandler(handler) {
         if (typeof handler !== 'function') throw new TypeError('Telegram handler must be a function');
@@ -53,6 +53,7 @@ function createTrackedUpdateProcessor(bot) {
     }
 
     async function processUpdate(update) {
+        if (!originalProcessUpdate) throw new TypeError('bot.processUpdate is required for webhook dispatch');
         const context = { pending: new Set(), errors: [] };
         await contextStorage.run(context, async () => {
             try {
