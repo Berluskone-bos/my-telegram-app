@@ -166,7 +166,7 @@ test('виджеты: очередь, запасной вариант, трек�
     assert.equal(await tracker.handleWidgetQuery(staleQuery, { pool, db, call }), 'no_tracker',
         'устаревший или неизвестный message_id не находит карточку');
     const foreignOrder = await mkOrder('wg-foreign-owner', 777202);
-    await deliverWithRoute(foreignOrder, 'RL-wg-foreign-owner');
+    await deliverWithRoute(foreignOrder, 'RL-wgfo');
     await mkCard(foreignOrder.order_number, foreignOrder.user_id);
     const foreignWidget = await store.get(pool, 'tracker', foreignOrder.order_number);
     // Имитируем ошибочную/подменённую привязку message к чужому chat: owner check обязан остановить rating.
