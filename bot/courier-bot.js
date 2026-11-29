@@ -261,7 +261,7 @@ async function getActiveRoute(courierId) {
 
 // ====== /car — Изменить авто и регномер ======
 if (bot) {
-    bot.onText(/\/car/, async (msg) => {
+    bot.onText(telegramCommandPattern('car'), async (msg) => {
         if (!isPrivateCourierMessage(msg)) return;
         const chatId = msg.chat.id;
         courierConversations.clear(chatId, msg.from.id);
@@ -276,7 +276,7 @@ if (bot) {
 
 // ====== /start — Регистрация ======
 if (bot) {
-    bot.onText(/\/start/, async (msg) => {
+    bot.onText(telegramCommandPattern('start'), async (msg) => {
         if (!isPrivateCourierMessage(msg)) return;
         const chatId = msg.chat.id, user = msg.from;
         courierConversations.clear(chatId, user.id);
@@ -365,7 +365,7 @@ async function showMainScreen(chatId, courier) {
 
 // ====== /today — Сегодняшние доставки ======
 
-bot.onText(/\/today/, async (msg) => {
+bot.onText(telegramCommandPattern('today'), async (msg) => {
     if (!isPrivateCourierMessage(msg)) return;
     const chatId = msg.chat.id;
     const courier = await requireActiveCourier(msg.from, chatId);
@@ -396,7 +396,7 @@ bot.onText(/\/today/, async (msg) => {
 
 // ====== /route — Маршрутный лист (детальный) ======
 
-bot.onText(/\/route/, async (msg) => {
+bot.onText(telegramCommandPattern('route'), async (msg) => {
     if (!isPrivateCourierMessage(msg)) return;
     const chatId = msg.chat.id;
     const courier = await requireActiveCourier(msg.from, chatId);
@@ -466,7 +466,7 @@ async function sendRouteDetails(chatId, route) {
 
 // ====== /done — Быстрая отметка доставки ======
 
-bot.onText(/\/done/, async (msg) => {
+bot.onText(telegramCommandPattern('done'), async (msg) => {
     if (!isPrivateCourierMessage(msg)) return;
     const chatId = msg.chat.id;
     const courier = await requireActiveCourier(msg.from, chatId);
@@ -488,7 +488,7 @@ bot.onText(/\/done/, async (msg) => {
 
 // ====== /status — Статистика ======
 
-bot.onText(/\/status/, async (msg) => {
+bot.onText(telegramCommandPattern('status'), async (msg) => {
     if (!isPrivateCourierMessage(msg)) return;
     const chatId = msg.chat.id;
     const courier = await requireActiveCourier(msg.from, chatId);
@@ -516,7 +516,7 @@ bot.onText(/\/status/, async (msg) => {
 
 // ====== /help ======
 
-bot.onText(/\/help/, (msg) => {
+bot.onText(telegramCommandPattern('help'), (msg) => {
     if (!isPrivateCourierMessage(msg)) return;
     bot.sendMessage(msg.chat.id,
         '<b>Команды курьера</b>\n\n' +
