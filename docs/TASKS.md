@@ -1503,3 +1503,11 @@
 - [ ] Durable conversation state рассматривать отдельно от IDOR: сейчас stores in-memory, TTL 15 минут; вернуть к задаче перед multi-replica.
 
 Подробности: docs/API_DB_SECURITY_INVENTORY.md, разделы 16.7–16.9.
+
+## Telegram state hardening — follow-up
+- [x] Persist courier conversations and pending delivery reasons in PostgreSQL; scope by bot/chat/user and enforce TTL.
+- [x] Make conversation/pending-reason take atomic across bot instances.
+- [x] Add integration tests for multi-instance visibility, owner isolation, atomic consumption, and expiry.
+- [ ] Implement durable Telegram `update_id` inbox/deduplication for main and courier webhooks. Must await actual async handler completion; do not mark updates complete immediately after `processUpdate()`.
+- [ ] Define retry/lease semantics for interrupted webhook processing and document at-least-once side-effect boundaries; do not claim exactly-once Telegram side effects without transactional idempotency.
+
