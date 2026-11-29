@@ -1559,5 +1559,5 @@
 - [x] Extended `test/workspace-calendar.pg.test.js`: spoofed `created_by` is ignored and authenticated manager remains the creator.
 - [x] Added negative cases: employee cannot add `assignedTo` while changing own task status; non-task calendar item cannot be changed through self-update; employee cannot cancel own task; rejected writes leave DB state unchanged.
 - [x] Existing checks retained: employee cannot update another employee's task or create calendar items.
-- [ ] Run full CI for this branch; merge only after all required checks pass.
+- [x] PR #311 merged with commit `394c527603fc2d3991789870e25ec6ba4c5b4bdb`; CI run `46302738807` SUCCESS (syntax, high/critical dependency audit, Gitleaks and full PostgreSQL-backed test suite).
 - [ ] Production deployment confirmation remains separate and must come from owner.

@@ -1356,9 +1356,10 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - CI run `46302152186` SUCCESS; PR #310 merged with commit `a03640d950556aaf305c324035dfea0acab0fe29`.
 - Production deployment of PR #310 is not yet confirmed by owner.
 
-## 29.11.2026 — workspace calendar RBAC negative coverage
+## 29.11.2026 — workspace calendar RBAC negative coverage (PR #311 merged)
 - Rechecked existing security tests before adding duplicates: dashboard role projections, product approvals GET/PUT permissions and concurrent replacement, staff object-ID authorization, role changes, session revocation, last-admin protection, and session/login race cases are already covered.
 - Extended `test/workspace-calendar.pg.test.js` to prove `created_by` comes from the authenticated manager session even when the request body supplies a forged `created_by`.
 - Added negative cases for employee self-update with extra fields, self-update against a non-task event, and employee cancellation; rejected operations must leave the database row unchanged.
 - Existing stock indicators exposed to `workspace.view` without `inventory.view` remain a documented policy decision; behavior was not changed.
-- Branch: `security/workspace-calendar-rbac-negative-tests`; CI/merge and deployment confirmation pending.
+- PR #311 merged with commit `394c527603fc2d3991789870e25ec6ba4c5b4bdb`; CI run `46302738807` SUCCESS.
+- Production deployment confirmation is still pending from owner.
