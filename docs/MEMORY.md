@@ -1252,3 +1252,6 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Курьерские маршруты используют getRouteByIdForCourier с route_id + courier_id + active/non-archived predicate; delivery mutators получают expectedCourierId и expectedRouteId.
 - Открытые GAP: каждый callsite getCourierByTelegramId, getRouteById и getProductById; широкие admin SELECT и response filtering; SQL ownership rateCourierForOrder; изоляция deleteAllOrders.
 - Подготовлен документационный пакет PR #295, приложение разделы 12–13 в API_DB_SECURITY_INVENTORY.md.
+
+
+Дополнение к DB trace PR #295: SQL внутри rateCourierForOrder проверен — order_number дополнительно ограничен orders.user_id = telegramUserId, затем вызывается rateCourierForStop. Tracker проверяет chat/from, привязку widget message и owner заказа; нужен отдельный отрицательный тест. TRUST_CLIENT_PRICES=true запрещён в NODE_ENV=production через process.exit(1); конфигурационный тест остаётся задачей.
