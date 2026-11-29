@@ -1485,9 +1485,9 @@
 
 ## 29.11.2026 — handler-level Telegram security tests (обновление)
 - [x] PR #299: adminBot callback spoofing — чужой sender не может активировать курьера или отменить заказ; проверяется отсутствие DB mutation и Telegram side effects.
-- [ ] PR #301: основной bot cancel и Web App identity через реальный webhook + PostgreSQL; CI должен пройти на последнем commit перед merge.
+- [x] PR #301: основной bot cancel и Web App identity через реальный webhook + PostgreSQL; merged/deployed.
 - [x] Web App helper закрепляет Telegram sender как источник и userId, и userName; клиентские поля из JSON не могут их подменить.
-- [ ] Widget_query: добавить тест stale message ID и тест widget message, связанной с заказом другого пользователя; существующие тесты уже покрывают чужого sender, not-delivered, malformed rating и duplicate rating.
+- [x] PR #302: stale message ID и widget message, связанная с заказом другого пользователя; тесты merged/deployed.
 - [ ] Спроектировать durable update inbox только после закрытия handler-level тестов; текущая process-local Map TTL 10 минут остаётся временной защитой, PostgreSQL inbox не внедрён.
 
 Детали: docs/API_DB_SECURITY_INVENTORY.md, разделы 16.5–16.6.
@@ -1499,7 +1499,7 @@
 - [x] Подтвердить, что регистрация курьера создаёт неактивную запись и требует admin approval; createCourier + admin outbox атомарны.
 - [x] PR #303: строгие шаблоны courier command с optional @botname и негативные unit tests.
 - [x] Прикладная валидация имени, телефона, транспорта и госномера; HTML-экранирование пользовательских полей в уведомлении администратору.
-- [ ] При необходимости добавить handler-level negative tests для чужого sender в registration/profile/photo flows.
+- [x] PR #305: handler-level negative tests для чужого sender в registration/profile/photo flows.
 - [ ] Durable conversation state рассматривать отдельно от IDOR: сейчас stores in-memory, TTL 15 минут; вернуть к задаче перед multi-replica.
 
-Подробности: docs/API_DB_SECURITY_INVENTORY.md, разделы 16.7–16.8.
+Подробности: docs/API_DB_SECURITY_INVENTORY.md, разделы 16.7–16.9.
