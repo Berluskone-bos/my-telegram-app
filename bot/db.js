@@ -261,6 +261,23 @@ async function initDB() {
                 ADD COLUMN IF NOT EXISTS client_rating SMALLINT CHECK (client_rating BETWEEN 1 AND 5);
         `);
 
+        // Persistent Telegram conversation state shared by all bot instances.
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS telegram_bot_states (
+                bot_name TEXT NOT NULL,
+                chat_id BIGINT NOT NULL,
+                user_id BIGINT NOT NULL,
+                state_key TEXT NOT NULL,
+                state_type TEXT NOT NULL,
+                payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                expires_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (bot_name, chat_id, user_id, state_key)
+            );
+            CREATE INDEX IF NOT EXISTS telegram_bot_states_expiry_idx
+                ON telegram_bot_states (expires_at);
+        `);
+
         // Аварийная передача незавершённого маршрута другому курьеру.
         // История исходного маршрута и остановок сохраняется; новые остановки создаются в новом рейсе.
         await client.query(`

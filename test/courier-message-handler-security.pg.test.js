@@ -38,7 +38,7 @@ test('courier message handlers: чужой sender не потребляет ре
     const msg = (fromId, chatId, text) => ({ message_id: 1, from: { id: fromId, first_name: 'Тест', username: 'test_user' }, chat: { id: chatId, type: 'private' }, text });
     const runCommand = async (command, update) => { const match = courierBot.textHandlers.find(item => item.regex.test(command)); assert.ok(match, 'команда зарегистрирована: ' + command); await match.handler(update); await messageHandler(update); };
     const runMessage = async update => messageHandler(update);
-    t.after(async () => { if (registeredCourierId) await pool.query('DELETE FROM notification_outbox WHERE dedup_key = $1', [`courier-registration:${registeredCourierId}`]); await pool.query('DELETE FROM couriers WHERE telegram_id = ANY($1::bigint[])', [[ownerId, attackerId]]); await pool.end(); });
+    t.after(async () => { if (registeredCourierId) await pool.query('DELETE FROM notification_outbox WHERE dedup_key = $1', [`courier-registration:${registeredCourierId}`]); await pool.query("DELETE FROM telegram_bot_states WHERE bot_name = 'courier' AND (chat_id = ANY($1::bigint[]) OR user_id = ANY($1::bigint[]))", [[ownerId, attackerId]]); await pool.query('DELETE FROM couriers WHERE telegram_id = ANY($1::bigint[])', [[ownerId, attackerId]]); await pool.end(); });
     await runCommand('/start', msg(ownerId, ownerId, '/start'));
     await runMessage(msg(attackerId, attackerId, 'Злоумышленник\n+79991234567\nавто'));
     assert.equal((await pool.query('SELECT 1 FROM couriers WHERE telegram_id = $1', [attackerId])).rowCount, 0, 'чужое сообщение не создаёт курьера');

@@ -1317,3 +1317,10 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Проверено: foreign sender не потребляет registration state; mismatched chat/from отклоняется; регистрация создаёт неактивную запись владельца; foreign sender не может обновить профиль через /car; photo handler отклоняет несовпадающий sender/chat до начала photo flow.
 - Полная DB-проверка привязки photo_file_id к stop другого маршрута уже есть в courier-guard.pg.test.js; новая проверка дополняет её sender-level guard.
 - Следующая отдельная задача: durable Telegram update inbox и устойчивое состояние диалогов при restart/multi-replica; текущая Map остаётся process-local.
+
+## 29.11.2026 — persistent courier conversation state
+- PR #306 branch `security/persistent-courier-conversations`: courier conversation states and pending delivery reasons moved from process-local Maps to PostgreSQL `telegram_bot_states`.
+- State key is scoped by bot name, chat ID, Telegram user ID, and state type; database TTL is 15 minutes. Atomic `DELETE ... RETURNING` prevents two instances from consuming the same state.
+- Integration tests cover cross-instance state visibility, bot/user isolation, atomic take, pending reason persistence, and expiry.
+- This does not yet solve webhook update replay: main bot `processedUpdates` remains process-local; courier webhook has no durable `update_id` inbox. Next step is a durable inbox with explicit processing lease and handler completion tracking; do not mark done directly after synchronous `processUpdate()`.
+
