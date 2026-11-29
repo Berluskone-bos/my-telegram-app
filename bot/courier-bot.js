@@ -1462,7 +1462,7 @@ function registerCourierRoutes(app) {
             const heartbeat = setInterval(() => {
                 telegramInbox.renew('courier', updateId, claim.leaseToken).then(renewed => {
                     if (!renewed) console.warn('[COURIER WEBHOOK] processing lease is no longer owned for update', updateId);
-                }).catch(error => console.error('[COURIER WEBHOOK] lease heartbeat failed:', errorCode(error)););
+                }).catch(error => console.error('[COURIER WEBHOOK] lease heartbeat failed:', errorCode(error)));
             }, 60_000);
             heartbeat.unref?.();
 
