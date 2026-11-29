@@ -1528,4 +1528,16 @@
 - [x] Propagate transient DB failure from text handler so durable inbox retries the update.
 - [x] Add PostgreSQL regression test: first attempt fails, state remains, same update replay succeeds, outbox stays unique.
 - [ ] Verify all required CI checks; merge only after green CI and PR mergeability.
-- [ ] After deployment, continue with registration, vehicle edit, route issue, and photo conversation-state retry semantics.
+- [x] PR #308 merged with commit a3f639a9742a933e71cfb3bac475a839e9459bc8; user confirmed production deployment.
+- [ ] PR #309: make registration, vehicle edit, route issue, and photo conversation-state handling retry-safe; add failure/replay tests for each flow.
+
+
+## Courier conversation retry safety — PR #309
+- [x] Replace destructive conversation-state take with non-destructive read and clear after terminal/successful processing.
+- [x] Make registration replay-safe using unique Telegram ID lookup before/after create; propagate transient errors if no committed courier exists.
+- [x] Keep vehicle-update state after transient database failure; repeat update under the same owner scope.
+- [x] Use a stable outbox deduplication key for route-issue admin notification.
+- [x] Add PostgreSQL handler regression cases for transient registration and vehicle-update failures.
+- [ ] Add PostgreSQL handler failure/replay cases for route-issue location and photo binding.
+- [ ] Verify CI, inspect all checks, merge only when green and mergeable.
+- [ ] Wait for user production-deployment confirmation after merge.
