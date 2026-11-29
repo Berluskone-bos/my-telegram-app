@@ -64,6 +64,7 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
     child.stderr.on('data', d => log += d);
     t.after(async () => {
         child.kill();
+        await pool.query("DELETE FROM telegram_update_inbox WHERE bot_name = 'main' AND update_id = ANY($1::bigint[])", [[910001, 910002, 910003, 910004, 910005]]);
         await pool.query("DELETE FROM notification_outbox WHERE payload::text LIKE $1", [`%777005%`]);
         await pool.query("DELETE FROM widget_messages WHERE kind = 'tracker' AND ref IN (SELECT order_number FROM orders WHERE user_id = 777005)");
         await pool.query('DELETE FROM orders WHERE id = $1 OR user_id IN (777005, 777006, 777007, 777008)', [order.id]);
