@@ -1451,3 +1451,18 @@
 - [ ] Автоматизировать AST/grep scan всех runtime pool.query/client.query, чтобы доказать полноту реестра.
 
 Подробности: docs/API_DB_SECURITY_INVENTORY.md, раздел 14.
+
+
+
+## 29.11.2026 — уточнение прямых SQL callsites и outbox
+- [x] Добавить `bot/oil-catalog.js` в инвентаризацию прямых SQL и проверить параметры справочных запросов.
+- [x] Проследить основные producers `onSent.stopId`, `editStopMessage` и `editRef` в route-service, cancel-flow, route-sheet, tracker и summary.
+- [x] Исправить классификацию SQL lookup заказа в adminBot: перед ним есть `isTrustedAdmin`; не считать его courier callback.
+- [x] Найти существующий тест, подтверждающий выдачу stock indicators роли operator без `inventory.view`; вынести это в решение бизнес-политики, не объявлять уязвимостью.
+- [ ] Добавить negative test для поддельного admin cancel callback от не-trusted sender.
+- [ ] Проверить retry API на неизменяемость payload/recipient и запрет для низших ролей.
+- [ ] Проверить route-sheet expectedCourierId по всем callers, включая чужого и архивного курьера.
+- [ ] Получить решение по видимости stock movements для operator.
+- [ ] Выполнить локальный AST/grep scan всех runtime SQL вызовов.
+
+Детали и уточнения: docs/API_DB_SECURITY_INVENTORY.md, раздел 15.
