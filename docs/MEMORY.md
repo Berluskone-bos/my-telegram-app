@@ -1272,3 +1272,13 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Уточнено: order_number lookup в courier-bot.js находится в adminBot callback и выполняется после isTrustedAdmin; прежнее описание как courier handler исправлено.
 - Подтверждено тестом, что роль operator получает stock indicators через workspace calendar без inventory.view; это открытая policy decision, не подтверждённая уязвимость.
 - Прослежены основные outbox producers: route-service (onSent.stopId), cancel-flow (editStopMessage), route-sheet/tracker/summary (editRef). Остались negative tests retry API, trusted-admin cancel callback и expectedCourierId route sheet.
+
+
+
+## 29.11.2026 — Telegram callback security review
+- PR #297 объединён в main; merge commit d18fd35852c01ac5c03599dba4df2d50f55ff428.
+- Проверены callback handlers основного, admin и courier ботов, tracker widget_query, web_app_data и webhook secret/update dedup.
+- Courier callbacks используют private chat sender binding, active/archive courier check, route owner + stop membership и DB expectedCourierId/expectedRouteId. Существующий courier-guard.pg.test.js уже покрывает чужой route, group callback, malformed/cross-route IDs, inactive courier, delivery lifecycle и rating owner/concurrency.
+- AdminBot проверяет isTrustedAdmin до activate_courier/cancel; DB activation token одноразовый. Не найден отдельный handler-level negative test на spoofed admin sender.
+- web_app_data устанавливает userId из Telegram msg.from.id, не из JSON payload; требуется handler-level тест missing sender/chat mismatch/spoofed userId.
+- Webhook update replay protection — process-local Map на 10 минут, не shared/durable при multi-instance/restart; зафиксировано как resilience/security GAP, не как доказанная IDOR.
