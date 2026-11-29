@@ -22,12 +22,14 @@ test('Telegram update inbox: duplicate protection, lease recovery, retry and bot
     const first = await inbox.claim('main', updateId, payloadFor(updateId));
     assert.equal(first.status, 'claimed');
     assert.equal(first.attempts, 1);
+    assert.equal(await inbox.renew('main', updateId, first.leaseToken), true, 'активный обработчик продлевает lease');
 
     const concurrent = await inbox.claim('main', updateId, payloadFor(updateId));
     assert.equal(concurrent.status, 'busy', 'активная аренда блокирует параллельный обработчик');
 
     assert.equal(await inbox.complete('main', updateId, first.leaseToken), true);
     assert.equal(await inbox.complete('main', updateId, first.leaseToken), false, 'старый lease token нельзя применить повторно');
+    assert.equal(await inbox.renew('main', updateId, first.leaseToken), false, 'завершённый update нельзя продлить');
 
     const duplicate = await inbox.claim('main', updateId, payloadFor(updateId));
     assert.equal(duplicate.status, 'done', 'завершённое обновление не запускается повторно');
