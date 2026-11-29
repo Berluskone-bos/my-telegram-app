@@ -1437,3 +1437,17 @@
 - [ ] Изолировать destructive DB helper deleteAllOrders от production runtime.
 
 Подробная карта и точные callsites: docs/API_DB_SECURITY_INVENTORY.md, разделы 12–13.
+
+
+## 29.11.2026 — прямые SQL вызовы вне DB adapter
+- [x] Выполнить первый проход по pool.query/client.query в основных runtime-модулях.
+- [x] Сопоставить oil catalog, admin dashboard, workspace calendar, admin auth, outbox, tracker, cancel flow и courier health/admin SQL с их контекстом.
+- [ ] Проверить workspace.view без inventory.view: доступность агрегатов stock_movements.
+- [ ] Добавить RBAC negative tests для product approvals, dashboard projections, workspace endpoints и admin staff/session endpoints.
+- [ ] Проследить все producer'ы notification_outbox и доказать доверенность edit_stop_id/edit_ref/payload/target chat.
+- [ ] Проверить order lookup в courier-bot.js:142 на предшествующий courier-route ownership gate.
+- [ ] Проверить маскирование notification_outbox.last_error в system-status.
+- [ ] Добавить негативные widget tests для чужого from/chat/order, stale widget и повторной оценки.
+- [ ] Автоматизировать AST/grep scan всех runtime pool.query/client.query, чтобы доказать полноту реестра.
+
+Подробности: docs/API_DB_SECURITY_INVENTORY.md, раздел 14.
