@@ -1163,23 +1163,23 @@ async function handleDeliveryResult(routeId, stopId, status, chatId, callbackQue
     if (accessMessage) {
         if (callbackQueryId) toast(accessMessage, true);
         else bot.sendMessage(chatId, accessMessage).catch(() => {});
-        return;
+        return { ok: false, retryable: false };
     }
     const route = courier ? await db.getRouteByIdForCourier(routeId, courier.id) : null;
     if (!courier || !courier.is_active || !route || String(route.courier_id) !== String(courier.id)) {
         if (callbackQueryId) toast('Нет доступа к этому маршруту', true);
         else bot.sendMessage(chatId, 'Доступ к этому маршруту закрыт. Обратитесь к администратору.').catch(() => {});
-        return;
+        return { ok: false, retryable: false };
     }
-    if (!route) { toast('Маршрут не найден'); return; }
+    if (!route) { toast('Маршрут не найден'); return { ok: false, retryable: false }; }
     const stop = (route.stops || []).find(s => s.id === stopId);
-    if (!stop) { toast('Остановка не найдена'); return; }
+    if (!stop) { toast('Остановка не найдена'); return { ok: false, retryable: false }; }
     if (stop.status === 'cancelled') {
         if (callbackQueryId) toast('Заказ отменён. Везти его не нужно.', true);
         else bot.sendMessage(chatId, `Заказ ${stop.order_number || ''} отменён, причина недоставки не нужна.`).catch(() => {});
-        return;
+        return { ok: false, retryable: false };
     }
-    if (status !== 'failed') return;
+    if (status !== 'failed') return { ok: false, retryable: false };
 
     if (reason === 'Другое') {
         // Просим написать причину; ответ ловит общий обработчик только от того же Telegram user ID.
@@ -1189,7 +1189,7 @@ async function handleDeliveryResult(routeId, stopId, status, chatId, callbackQue
         const opts = { parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: 'Назад, заказ не отмечать', callback_data: `pickstop_${routeId}_${stopId}` }]] } };
         if (routeMessageId) { try { await bot.editMessageText(text, { chat_id: chatId, message_id: routeMessageId, ...opts }); return; } catch (e) { /* пришлём новое */ } }
         await bot.sendMessage(chatId, text, opts);
-        return;
+        return { ok: false, retryable: false };
     }
 
     let failure;
@@ -1215,7 +1215,7 @@ async function handleDeliveryResult(routeId, stopId, status, chatId, callbackQue
     } catch (e) {
         console.error('[DELIVER] failure transaction failed:', errorCode(e));
         toast('Не удалось сохранить недоставку. Повторите позже.', true);
-        return;
+        return { ok: false, retryable: true };
     }
     if (!['failed', 'already'].includes(failure.status)) {
         const messages = {
@@ -1225,7 +1225,7 @@ async function handleDeliveryResult(routeId, stopId, status, chatId, callbackQue
             route_not_started: 'Сначала необходимо начать весь маршрут.'
         };
         toast(messages[failure.status] || 'Не удалось отметить недоставку.', true);
-        return;
+        return { ok: false, retryable: false };
     }
 
     // Та же карточка: заказ отмечен «НЕ ДОСТАВЛЕН», текущим становится следующий активный заказ.
@@ -1235,6 +1235,7 @@ async function handleDeliveryResult(routeId, stopId, status, chatId, callbackQue
 
     toast(failure.status === 'already' ? 'Недоставка уже отмечена.'
         : (shown ? `Заказ №${stop.stop_number} отмечен как не доставленный.` : 'Недоставка сохранена, но карточку не удалось обновить. Откройте /route.'));
+    return { ok: true, retryable: false };
 }
 
 // Единый диспетчер входящих сообщений. Состояние диалога привязано к паре chat_id + from.id;
@@ -1367,14 +1368,18 @@ if (bot) {
         }
 
         if (!msg.text) return;
-        // Atomic take: two parallel updates cannot both consume the same pending reason.
-        const pendingState = await telegramState.takePendingReason(chatId, telegramId);
+        // Keep the pending reason until the DB transition is committed. If the process
+        // crashes or PostgreSQL is temporarily unavailable, Telegram can retry this
+        // update and the same reason is still available. failDeliveryStop is idempotent
+        // for distinct duplicate messages, so concurrent retries cannot duplicate effects.
+        const pendingState = await telegramState.getPendingReason(chatId, telegramId);
         const pending = pendingState?.payload;
         if (!pending || !Number.isFinite(Number(pending.at)) || Date.now() - Number(pending.at) > 15 * 60_000) return;
         if (String(telegramId) !== String(pending.courierTelegramId || '')) return;
         const reason = msg.text.trim().slice(0, 300);
-        await handleDeliveryResult(pending.routeId, pending.stopId, 'failed', chatId, null,
+        const result = await handleDeliveryResult(pending.routeId, pending.stopId, 'failed', chatId, null,
             reason === 'Другое' ? 'Другое (без пояснения)' : reason, pending.messageId, telegramId);
+        if (!result?.retryable) await telegramState.clearPendingReason(chatId, telegramId);
     });
 }
 
