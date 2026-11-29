@@ -78,6 +78,16 @@ function createTelegramUpdateInbox(pool, {
         return { status: existing.rows[0].status === 'done' ? 'done' : 'busy' };
     }
 
+    async function renew(botName, updateId, leaseToken) {
+        const result = await pool.query(
+            `UPDATE telegram_update_inbox
+                SET locked_until = NOW() + ($4::bigint * INTERVAL '1 millisecond'), updated_at = NOW()
+              WHERE bot_name = $1 AND update_id = $2 AND lease_token = $3::uuid AND status = 'processing'`,
+            [botName, String(updateId), leaseToken, leaseMs]
+        );
+        return result.rowCount === 1;
+    }
+
     async function complete(botName, updateId, leaseToken) {
         const result = await pool.query(
             `UPDATE telegram_update_inbox
@@ -102,7 +112,7 @@ function createTelegramUpdateInbox(pool, {
         return result.rowCount === 1;
     }
 
-    return { claim, complete, fail };
+    return { claim, renew, complete, fail };
 }
 
 module.exports = {
