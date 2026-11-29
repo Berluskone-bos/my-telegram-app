@@ -1324,3 +1324,9 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Integration tests cover cross-instance state visibility, bot/user isolation, atomic take, pending reason persistence, and expiry.
 - This does not yet solve webhook update replay: main bot `processedUpdates` remains process-local; courier webhook has no durable `update_id` inbox. Next step is a durable inbox with explicit processing lease and handler completion tracking; do not mark done directly after synchronous `processUpdate()`.
 
+## 29.11.2026 — durable Telegram webhook inbox (PR #307 in progress)
+- Added PostgreSQL inbox design for main/courier webhooks keyed by bot_name + update_id, with lease token, attempt counter, 24-hour idempotency retention, and payload clearing after processing.
+- Added tracked Telegram update processor that wraps bot.on and bot.onText and awaits async handler promises before acknowledging webhook; widget_query is awaited directly.
+- Webhook returns 200 only for already-completed duplicates or after successful handler completion; active leases return 503, handler failures return 500, and expired leases can be reclaimed on Telegram retry.
+- Delivery remains at-least-once, not exactly-once. Side effects completed before a later handler error may repeat; an independent replay worker is not included.
+- Branch: security/durable-telegram-update-inbox; PR to be opened after implementation and checks review.
