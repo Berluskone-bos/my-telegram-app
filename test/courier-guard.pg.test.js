@@ -498,6 +498,45 @@ test('курьерский бот: кнопки отменённого зака�
     assert.equal(await orderStatus(F.orders[0].id), 'DELIVERY_FAILED');
     assert.equal((await db.getRouteById(F.route.id)).stops[0].fail_reason, 'Домофон не работает');
 
+    // Если PostgreSQL временно недоступен при фиксации причины, состояние не теряется:
+    // webhook handler отклоняет update (HTTP 500 через durable inbox), а повтор того же
+    // Telegram update может завершить операцию после восстановления БД.
+    const retryReason = await mk('cg_pending_retry');
+    await press(`startroute_${retryReason.route.id}`);
+    await press(`failreason_${retryReason.route.id}_${retryReason.stopId}_other`);
+    const originalFailDeliveryStop = db.failDeliveryStop;
+    let failReasonOnce = true;
+    db.failDeliveryStop = async (...args) => {
+        if (failReasonOnce) {
+            failReasonOnce = false;
+            throw Object.assign(new Error('simulated transient PostgreSQL failure'), { code: 'ECONNRESET' });
+        }
+        return originalFailDeliveryStop.apply(db, args);
+    };
+    const reasonUpdate = {
+        chat: { id: 900002, type: 'private' },
+        from: { id: 900002 },
+        text: 'Временный сбой базы'
+    };
+    try {
+        await assert.rejects(handlers.message(reasonUpdate), /simulated transient PostgreSQL failure/);
+        assert.equal(await orderStatus(retryReason.o.id), 'SHIPPING', 'при временном сбое статус заказа не меняется');
+        assert.equal((await pool.query(
+            "SELECT 1 FROM telegram_bot_states WHERE bot_name = 'courier' AND chat_id = 900002 AND user_id = 900002 AND state_key = 'pending_reason' AND expires_at > NOW()"
+        )).rowCount, 1, 'ожидание причины остаётся в PostgreSQL после ошибки');
+        await handlers.message(reasonUpdate); // повтор того же update после восстановления БД
+        assert.equal(await orderStatus(retryReason.o.id), 'DELIVERY_FAILED', 'повтор завершает фиксацию недоставки');
+        assert.equal((await pool.query(
+            "SELECT 1 FROM telegram_bot_states WHERE bot_name = 'courier' AND chat_id = 900002 AND user_id = 900002 AND state_key = 'pending_reason'"
+        )).rowCount, 0, 'после успешной фиксации ожидание очищено');
+        assert.equal((await pool.query(
+            "SELECT COUNT(*)::int AS n FROM notification_outbox WHERE dedup_key = $1 OR dedup_key = $2",
+            [`admin-step-failed:${retryReason.stopId}`, `stop-failed:${retryReason.stopId}`]
+        )).rows[0].n, 2, 'повтор не создаёт дополнительные outbox-записи');
+    } finally {
+        db.failDeliveryStop = originalFailDeliveryStop;
+    }
+
     // Между выбором причины «Другое» и текстовым ответом маршрут может быть переназначен.
     // Отложенное сообщение прежнего курьера не должно менять чужую остановку.
     const reassigned = await mk('cg_other_reassigned');
