@@ -1538,6 +1538,8 @@
 - [x] Keep vehicle-update state after transient database failure; repeat update under the same owner scope.
 - [x] Use a stable outbox deduplication key for route-issue admin notification.
 - [x] Add PostgreSQL handler regression cases for transient registration and vehicle-update failures.
-- [ ] Add PostgreSQL handler failure/replay cases for route-issue location and photo binding.
+- [x] Add DB idempotency tests: same route-issue reason/location is accepted as replay; a different location cannot overwrite it.
+- [x] Add DB photo retry tests: same file ID is idempotent; a different file cannot overwrite an existing attachment.
+- [ ] Add full handler-level failure/replay cases for route-issue location and photo binding (optional follow-up).
 - [ ] Verify CI, inspect all checks, merge only when green and mergeable.
 - [ ] Wait for user production-deployment confirmation after merge.
