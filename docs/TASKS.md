@@ -1421,3 +1421,19 @@
 - [ ] Закрыть P0-пункты из docs/API_DB_SECURITY_INVENTORY.md до объявления IDOR/BOLA-аудита завершённым.
 
 Примечание: перенос ПДн в РФ и production backup/S3 остаются отложенными до подготовки магазина к запуску; Telegram bot tokens перевыпущены владельцем.
+
+
+## 29.11.2026 — трассировка DB adapter и ownership
+- [x] Сопоставить ключевые user-scoped методы с authenticated Telegram user ID и SQL owner predicates.
+- [x] Сопоставить основные courier route mutators с Telegram sender, courier lookup и expectedCourierId/expectedRouteId.
+- [x] Сопоставить admin/global DB методы с HTTP middleware и permission gates.
+- [x] Зафиксировать открытые GAP для широких SELECT, getCourierByTelegramId, getRouteById, getProductById, rateCourierForOrder и deleteAllOrders.
+- [ ] Проверить каждый callsite getCourierByTelegramId на active/archive guard.
+- [ ] Проверить каждый callsite getRouteById и getProductById на допустимый контекст и минимизацию полей.
+- [x] Подтвердить внутренний SQL owner predicate rateCourierForOrder.
+- [ ] Добавить negative widget test для чужого user/chat и stale widget.
+- [ ] Добавить конфигурационный тест: NODE_ENV=production + TRUST_CLIENT_PRICES=true завершает запуск с ошибкой.
+- [ ] Добавить полный набор negative PostgreSQL tests для чужих user/courier/route/stop/order/product и недостаточных ролей.
+- [ ] Изолировать destructive DB helper deleteAllOrders от production runtime.
+
+Подробная карта и точные callsites: docs/API_DB_SECURITY_INVENTORY.md, разделы 12–13.

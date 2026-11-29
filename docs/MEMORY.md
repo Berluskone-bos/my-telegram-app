@@ -1244,3 +1244,14 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Telegram callbacks выделены в отдельный блок: их полная карта ещё не построена.
 - Документ фиксирует инвентаризацию, но не объявляет каждый маршрут безопасным: нужны caller-to-DB mapping, owner predicates и negative tests.
 - Решение владельца: перенос backend/первичного хранения ПДн в РФ и production backup/S3 отложены до подготовки магазина к запуску; Telegram bot tokens уже заменены.
+
+
+## 29.11.2026 — DB adapter caller trace
+- На main commit 5159dc77e81c8868928bc496643226c6e05b5e96 выполнен первый проход от DB adapter methods к прямым callers в bot/bot.js, bot/courier-bot.js, bot/route-service.js, order-history/referral/loyalty/order-stats routes, summary, route-date и tracker.
+- Зафиксированы подтверждённые user scope механизмы: authenticated Telegram identity → user_id SQL predicate; история заказов имеет cross-user negative assertions; create order test подтверждает игнорирование поддельного body.userId.
+- Курьерские маршруты используют getRouteByIdForCourier с route_id + courier_id + active/non-archived predicate; delivery mutators получают expectedCourierId и expectedRouteId.
+- Открытые GAP: каждый callsite getCourierByTelegramId, getRouteById и getProductById; широкие admin SELECT и response filtering; SQL ownership rateCourierForOrder; изоляция deleteAllOrders.
+- Подготовлен документационный пакет PR #295, приложение разделы 12–13 в API_DB_SECURITY_INVENTORY.md.
+
+
+Дополнение к DB trace PR #295: SQL внутри rateCourierForOrder проверен — order_number дополнительно ограничен orders.user_id = telegramUserId, затем вызывается rateCourierForStop. Tracker проверяет chat/from, привязку widget message и owner заказа; нужен отдельный отрицательный тест. TRUST_CLIENT_PRICES=true запрещён в NODE_ENV=production через process.exit(1); конфигурационный тест остаётся задачей.
