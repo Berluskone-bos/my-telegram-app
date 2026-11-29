@@ -628,7 +628,7 @@
 
 ## 16. Telegram callbacks, команды и webhook — security review
 
-Снимок исходников: main после merge PR #297, commit `d18fd35852c01ac5c03599dba4df2d50f55ff428`. Проверены `bot/bot.js`, `bot/courier-bot.js`, `bot/courier-chat-guard.js`, `bot/courier-access.js`, `bot/delivery-rating.js`, `bot/tracker.js`, а также связанные PostgreSQL tests. Это static review с анализом существующих тестов, не полноценный runtime pentest.
+Снимок исходников: main после merge PR #302, commit `b1b97cae2866dca9c257cdd11e5cd2ebe46cff50`. Проверены `bot/bot.js`, `bot/courier-bot.js`, `bot/courier-chat-guard.js`, `bot/courier-access.js`, `bot/courier-conversations.js`, `bot/delivery-rating.js`, `bot/tracker.js`, а также связанные PostgreSQL tests. Это static review с анализом существующих тестов, не полноценный runtime pentest.
 
 ### 16.1 Карта субъектов и защитных условий
 
@@ -651,7 +651,7 @@
 - `test/courier-guard.pg.test.js`: прямой вызов callback handler; чужой маршрут, чужой stop в другом route, group callback, inactive courier, malformed callback IDs, повторные действия, переходы доставки, rating owner/duplicate/concurrency, delayed reason после переназначения/деактивации.
 - `test/delivery-rating.test.js`: строгий parser нового callback формата, отклонение старых и malformed значений.
 - `test/courier-reactivation.pg.test.js`: повторная активация/устаревший token отклоняются на уровне DB.
-- `test/widgets.pg.test.js` — дополнительно проверить точные отрицательные сценарии sender/chat/order/stale widget; одного общего описания тестов недостаточно, чтобы объявить каждый сценарий покрытым.
+- `test/widgets.pg.test.js`: PR #302 добавил stale/unknown `message_id` и cross-owner widget binding; тест подтверждает, что в обоих сценариях `rating_count` не меняется.
 
 ### 16.3 Выводы и оставшиеся GAP
 
@@ -664,24 +664,60 @@
 
 ### 16.4 Следующие тесты / решения
 
-- [ ] Добавить handler-level тесты adminBot: spoofed sender не может activate courier или cancel order; DB и outbox остаются неизменными.
-- [ ] Добавить тест client bot cancel: не-admin callback не вызывает cancel/update DB; проверить совместимость с ADMIN_CHAT_ID в личном чате.
-- [ ] Добавить тест web_app_data: spoofed payload.userId игнорируется; missing sender и chat/from mismatch не создают заказ.
-- [ ] Пройти `widgets.pg.test.js` по конкретным отрицательным кейсам: чужой from/chat, чужой order, stale widget, повторная оценка.
+- [x] PR #299: handler-level adminBot tests — spoofed sender не может activate courier или cancel order; DB и Telegram side effects не меняются.
+- [x] PR #301: основной bot cancel и Web App identity проверены через реальный webhook + PostgreSQL; spoofed payload.userId/userName, missing sender, chat/from mismatch и group chat отклоняются.
+- [x] PR #302: `widgets.pg.test.js` проверяет stale/unknown message ID и cross-owner widget binding; рейтинг не меняется.
 - [ ] Оценить durable Telegram update inbox / уникальный update_id в БД, если планируется несколько backend replicas или нужна replay protection после рестарта.
-- [ ] Проверить команды `/start`, `/summary`, courier message flows и все `onText`/message handlers на role/identity gates; составить полный список команд отдельно.
+- [x] Выполнить статическую инвентаризацию команд и message handlers; см. раздел 16.7.
+- [ ] Закрыть command-regex hardening: все courier `onText` должны матчить только полную команду с необязательным `@botname`; добавить unit/handler tests.
 
 
 ### 16.5. Отрицательные handler-level тесты (29.11.2026)
 
 - PR #299 объединён: `test/admin-callback-security.pg.test.js` вызывает настоящий adminBot callback handler через fake Telegram transport и PostgreSQL. Поддельный sender не достигает `activateCourier` и `updateOrderStatus`; заказ остаётся в исходном статусе, Telegram side effects не запускаются.
-- PR #301: `test/main-telegram-handler-security.pg.test.js` отправляет updates через настоящий `/webhook/main` в реальные handlers `bot.js`. Проверяются отказ чужому `cancel_<id>`, игнорирование поддельных `payload.userId/userName`, отказ при отсутствующем sender, несовпадении private chat/from и group chat.
-- Для Web App identity helper теперь перезаписывает как `userId`, так и `userName` данными Telegram sender после проверки private chat binding. Это исключает подмену владельца и отображаемого имени через JSON.
+- PR #301 объединён: `test/main-telegram-handler-security.pg.test.js` отправляет updates через настоящий `/webhook/main` в реальные handlers `bot.js`. Проверяются отказ чужому `cancel_<id>`, игнорирование поддельных `payload.userId/userName`, отказ при отсутствующем sender, несовпадении private chat/from и group chat.
+- Для Web App identity helper перезаписывает как `userId`, так и `userName` данными Telegram sender после проверки private chat binding. Клиентский JSON не может подменить владельца или отображаемое имя.
 - Fake Telegram preload расширен только для тестов: маршрутизирует webhook update в зарегистрированный handler и не выполняет сетевые вызовы.
-- CI PR #301 на момент снимка ещё выполняется; тесты не объявлены завершёнными до зелёного CI и merge.
+- PR #302 объединён: `test/widgets.pg.test.js` проверяет stale/unknown `message_id` и подменённую привязку widget message к заказу другого пользователя; оба сценария отклоняются, `rating_count` не меняется.
 
 ### 16.6. Точный статус widget_query tests
 
-В `test/widgets.pg.test.js` подтверждены: оценка до доставки отклоняется; чужой sender (from/chat mismatch) отклоняется; некорректная оценка и произвольная строка игнорируются; повторная оценка не увеличивает рейтинг повторно; legacy rating не даёт оценить повторно. В текущем тесте отдельно ещё не закреплены stale message ID и специально созданная widget message, привязанная к заказу другого пользователя; эти сценарии остаются GAP для следующего этапа.
+В `test/widgets.pg.test.js` подтверждены: оценка до доставки отклоняется; чужой sender (from/chat mismatch) отклоняется; некорректная оценка и произвольная строка игнорируются; повторная оценка не увеличивает рейтинг повторно; legacy rating не даёт оценить повторно. PR #302 добавил stale/unknown message ID и специально подменённую привязку widget message к заказу другого пользователя. Для обоих новых негативных сценариев тест проверяет, что `rating_count` не меняется.
 
 Текущая дедупликация webhook `update_id` остаётся process-local Map с TTL 10 минут. Рекомендация для будущего durable inbox — сохранять ключ `bot_id + update_id` в PostgreSQL, с состояниями обработки и атомарной фиксацией результата; TTL хранения записей и восстановление незавершённых операций должны проектироваться раздельно. До отдельной реализации этот механизм не считается внедрённым.
+
+
+### 16.7. Команды и message handlers — статическая инвентаризация (29.11.2026)
+
+Снимок: main commit `b1b97cae2866dca9c257cdd11e5cd2ebe46cff50`. Проверены регистрации `onText`, `on('message')`, `on('photo')`, callback handlers и их связанные state stores.
+
+| Бот / handler | Назначение | Identity / object scope | Вывод |
+|---|---|---|---|
+| Main bot `/start`, `/shop`, `/help`, `/orders` | Приветствие, магазин, справка, переход к истории | Отвечают в chat из Telegram update; ответы статические и не содержат заказов/PII | STATIC_REVIEWED; разрешение команд в группах не раскрывает данные, но можно ограничить private chat для UX |
+| Main bot `web_app_data` | Создание заказа из Mini App | `bindWebAppOrderIdentity` требует sender и private chat binding; owner/name берутся из Telegram sender; товары/цены повторно читаются из DB | TESTED PR #301 |
+| Main bot `rate_*` / `cancel_*` | Оценка доставки / отмена | Рейтинг owner-scoped в DB; cancel требует trusted ADMIN_CHAT_ID | TESTED/STATIC_REVIEWED; handler-level negative cases зафиксированы PR #301 |
+| Admin bot `/summary` | Запрос дневной сводки | `isTrustedAdmin(msg.from.id)`; сводка отправляется в настроенный ADMIN_CHAT_ID, не в произвольный chat | STATIC_REVIEWED |
+| Admin bot `activate_courier_*` / `cancel_*` | Активация курьера / отмена заказа | `isTrustedAdmin(query.from.id)` до DB lookup/mutation; activation token одноразовый | TESTED PR #299 |
+| Courier bot `/start` | Регистрация или главный экран; повторный запрос реактивации | Private chat + совпадение chat/from; Telegram ID берётся из msg.from.id; новая запись создаётся неактивной и требует админского подтверждения | STATIC_REVIEWED; регистрация и admin outbox атомарны, уникальность Telegram ID — DB constraint |
+| Courier bot `/car` | Изменение транспорта/госномера | Private chat; требуется active courier; `updateCourier` требует совпадения courier ID + expected Telegram ID и allowlist только vehicle_type/license_plate | TESTED на уровне DB в courier-guard.pg.test.js |
+| Courier bot `/today`, `/route`, `/done`, `/status` | Чтение своих доставок/маршрутов и смены | Private chat; `requireActiveCourier`; запросы выполняются с courier.id; маршруты загружаются через scoped DB methods | STATIC_REVIEWED; отдельные негативные handler tests для каждой команды не выделены |
+| Courier bot `/help` | Справка | Private chat; статический текст | STATIC_REVIEWED |
+| Courier bot `message` | Ввод регистрации, транспорта, места передачи, номера заказа для фото и причины недоставки | Private chat + chat/from equality; conversation key = chat_id:user_id; TTL 15 минут; route issue/photo paths повторно читают маршрут владельца; delayed failure reason повторно проверяет sender, active courier и route owner | STATIC_REVIEWED; основные owner checks существуют |
+| Courier bot `photo` | Привязка фото к остановке | Private chat + active courier; выбираются только pending stops активного маршрута; вводимый order number сверяется со списком и DB повторно проверяет route/courier | STATIC_REVIEWED; handler-level photo spoof test можно добавить отдельно |
+| Courier bot callback actions | Принятие, этапы доставки, передача маршрута, фото/причины и маршрутные действия | Private sender binding → active courier → route owner → stop membership; DB mutators получают expectedCourierId/expectedRouteId | TESTED в courier-guard.pg.test.js и связанных tests |
+
+#### Выводы
+
+1. В просмотренных текстовых flows не обнаружен путь, где клиент может самостоятельно указать Telegram ID другого курьера или получить его маршрут. Регистрация создаёт неактивную запись; действия с заказами доступны только после активации.
+2. Conversation state привязан к паре `chat_id:user_id`, а не только к chat; в курьерском боте личный chat дополнительно должен совпадать с sender ID. Состояние имеет TTL 15 минут.
+3. Для отложенной причины недоставки сохраняется Telegram ID инициатора; перед записью результата повторно проверяются active/archive, текущий owner маршрута и принадлежность stop. Это закрывает известный сценарий смены курьера между callback и текстовым ответом.
+4. Обнаружен небольшой hardening GAP: courier command regex в `courier-bot.js` (`/car`, `/start`, `/today`, `/route`, `/done`, `/status`, `/help`) не привязаны к границам сообщения. Например, текст с подстрокой `/today` может вызвать обработчик, хотя это не самостоятельная команда. Проверки private chat и active courier сохраняются, поэтому это не подтверждённый BOLA/IDOR, но команды следует закрепить как полное совпадение.
+5. Регистрационный flow проверяет наличие двух строк, но явная прикладная валидация формата/длины имени и телефона в handler не видна; SQL параметризован, аккаунт остаётся inactive до approval. Добавить валидацию и тесты некорректного/чрезмерно длинного ввода до production launch.
+6. State stores `courierConversations` и `pendingReasons` находятся в памяти процесса. Это нормально для текущей single-instance схемы, но состояние теряется при рестарте и не разделяется между репликами; это resilience gap, не IDOR.
+
+#### Открытые задачи
+
+- [ ] Заменить незафиксированные courier regex на anchored command patterns с optional `@botname`; добавить тесты, что `/todayfoo` и обычный текст с `/today` не запускают команду.
+- [ ] Добавить handler-level tests на чужого sender для registration/profile message flows и photo-order binding (если требуется более строгая гарантия, чем DB tests).
+- [ ] Добавить прикладную валидацию имени/телефона/транспорта при регистрации, ограничения длины и контрольные тесты.
+- [ ] Решить, нужно ли переносить conversation state в PostgreSQL/Redis до запуска нескольких backend replicas.
