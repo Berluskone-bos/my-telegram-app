@@ -12,14 +12,14 @@ test('Telegram update inbox: duplicate protection, lease recovery, retry and bot
     const { createTelegramUpdateInbox } = require('../bot/telegram-update-inbox');
     const inbox = createTelegramUpdateInbox(pool, { leaseMs: 5_000, retentionMs: 60_000 });
     const updateId = String(Date.now());
-    const payload = { update_id: Number(updateId), message: { text: 'private test payload' } };
+    const payloadFor = id => ({ update_id: Number(id), message: { text: 'private test payload' } });
 
     t.after(async () => {
-        await pool.query('DELETE FROM telegram_update_inbox WHERE update_id = $1', [updateId]);
+        await pool.query('DELETE FROM telegram_update_inbox WHERE update_id = ANY($1::bigint[])', [[updateId, String(Number(updateId) + 1), String(Number(updateId) + 2)]]);
         await pool.end();
     });
 
-    const first = await inbox.claim('main', updateId, payload);
+    const first = await inbox.claim('main', updateId, payloadFor(updateId));
     assert.equal(first.status, 'claimed');
     assert.equal(first.attempts, 1);
 
@@ -33,7 +33,7 @@ test('Telegram update inbox: duplicate protection, lease recovery, retry and bot
     assert.equal(duplicate.status, 'done', 'завершённое обновление не запускается повторно');
 
     const retryId = String(Number(updateId) + 1);
-    const failed = await inbox.claim('courier', retryId, payload);
+    const failed = await inbox.claim('courier', retryId, payloadFor(retryId));
     assert.equal(failed.status, 'claimed');
     assert.equal(await inbox.fail('courier', retryId, failed.leaseToken, Object.assign(new Error('safe test error'), { code: 'TEST_RETRY' })), true);
 
@@ -43,12 +43,12 @@ test('Telegram update inbox: duplicate protection, lease recovery, retry and bot
     assert.equal(await inbox.complete('courier', retryId, failed.leaseToken), false, 'устаревший токен не завершает новую попытку');
     assert.equal(await inbox.complete('courier', retryId, retry.leaseToken), true);
 
-    const isolated = await inbox.claim('main', retryId, payload);
+    const isolated = await inbox.claim('main', retryId, payloadFor(retryId));
     assert.equal(isolated.status, 'claimed', 'одинаковые update_id разных ботов независимы');
     assert.equal(await inbox.fail('main', retryId, isolated.leaseToken, new Error('cleanup')), true);
 
     const leaseId = String(Number(updateId) + 2);
-    const leased = await inbox.claim('main', leaseId, payload);
+    const leased = await inbox.claim('main', leaseId, payloadFor(leaseId));
     await pool.query(
         "UPDATE telegram_update_inbox SET locked_until = NOW() - INTERVAL '1 second' WHERE bot_name = 'main' AND update_id = $1",
         [leaseId]
