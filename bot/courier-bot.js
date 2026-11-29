@@ -1215,6 +1215,10 @@ async function handleDeliveryResult(routeId, stopId, status, chatId, callbackQue
     } catch (e) {
         console.error('[DELIVER] failure transaction failed:', errorCode(e));
         toast('Не удалось сохранить недоставку. Повторите позже.', true);
+        // Callback queries cannot be retried by Telegram reliably after the toast,
+        // but text replies are webhook updates: propagate the failure so the durable
+        // inbox returns HTTP 500 and Telegram retries the same update.
+        if (!callbackQueryId) throw e;
         return { ok: false, retryable: true };
     }
     if (!['failed', 'already'].includes(failure.status)) {
