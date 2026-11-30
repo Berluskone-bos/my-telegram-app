@@ -3,8 +3,8 @@ const pa = require('./partsapi-cache');
 const oc = require('./oil-catalog');
 const { requirePermission } = require('./admin-permissions');
 
-function registerOilRoutes(app, { pool, verifyAdmin, rateLimit }) {
-    const limit = rateLimit(30, 60_000);
+function registerOilRoutes(app, { pool, verifyAdmin, rateLimit, distributedRateLimit }) {
+    const limit = distributedRateLimit || rateLimit(30, 60_000);
     const wrap = fn => async (req, res) => {
         try { await fn(req, res); }
         catch (e) {

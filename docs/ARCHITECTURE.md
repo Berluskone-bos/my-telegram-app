@@ -69,7 +69,7 @@ toMakes (id марки) → toModels (brandId) → toTypes (modelId) → typeId
 ```
 Если PartsAPI не знает машину — страница показывает «в базе нет объёмов и допусков» и товары магазина по системам без утверждения совместимости. VIN: `VINdecode` определяет марку и модель, дальше выбор модификации из каталога (российские VIN Z94… PartsAPI не знает — предлагается ручной выбор, марка подставляется по WMI).
 
-Эндпоинты: `GET /api/oil/by-vin`, `/makes`, `/models`, `/cars`, `/by-car` (`car_id` = `typeId`), `/usage` (админ); `GET/PUT /api/products/:id/approvals` (админ). 30 запросов в минуту; безопасные сообщения (`userError`). Кэш: справочники 90 дней, `toDopusk` 180 дней, пустой ответ — 1 час; суточный лимит `PARTSAPI_DAILY_LIMIT` (45) на метод; при обрыве соединения 3 попытки. Ключи — только переменные Railway `PARTSAPI_KEY_*` (`VINDECODE`, `TOMAKES`, `TOMODELS`, `TOTYPES`, `TODOPUSK`).
+Эндпоинты: `GET /api/oil/by-vin`, `/makes`, `/models`, `/cars`, `/by-car` (`car_id` = `typeId`), `/usage` (админ); `GET/PUT /api/products/:id/approvals` (админ). Публичные маршруты используют общий для экземпляров PostgreSQL fixed-window лимит 30 запросов в минуту на IP; исходный IP не хранится, используется HMAC. Кэш: справочники 90 дней, `toDopusk` 180 дней, пустой ответ — 1 час; суточный бюджет `PARTSAPI_DAILY_LIMIT` (45) на метод атомарно резервируется перед каждой фактической попыткой внешнего запроса, включая retries; cache hit бюджет не расходует. При обрыве соединения до 3 попыток. Ключи — только переменные Railway `PARTSAPI_KEY_*` (`VINDECODE`, `TOMAKES`, `TOMODELS`, `TOTYPES`, `TODOPUSK`).
 
 | Метод | Назначение | Статус |
 |---|---|---|
