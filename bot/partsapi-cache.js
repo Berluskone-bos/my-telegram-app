@@ -98,7 +98,10 @@ async function cachedApi(pool, method, params = {}, ttlDays = TTL_DAYS[method] |
       data = await res.json();
       await pool.query('INSERT INTO api_request_log (method, ok) VALUES ($1, true)', [method]);
     } catch (e) {
-      await pool.query('INSERT INTO api_request_log (method, ok, error) VALUES ($1, false, $2)', [method, String(e.message).slice(0, 500)]);
+      // Лимит исчерпан до внешнего вызова — это не расход PartsAPI и не запись о запросе провайдеру.
+      if (!e.user) {
+        await pool.query('INSERT INTO api_request_log (method, ok, error) VALUES ($1, false, $2)', [method, String(e.message).slice(0, 500)]);
+      }
       if (e.user) throw e;
       throw new Error(`${method}: ${e.message}`); // ошибки в кэш НЕ пишем
     }
