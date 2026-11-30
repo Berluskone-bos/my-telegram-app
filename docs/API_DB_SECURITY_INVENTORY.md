@@ -912,3 +912,16 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - `getActiveCourier` используется photo handler и ранее проверял только `is_active`; общая access policy также запрещает архивные записи.
 - Введён общий `isActiveCourier`: доступ разрешён только при `is_active=true` и `archived_at IS NULL`; photo handler использует тот же helper.
 - Добавлен regression test для противоречивого состояния `is_active=true` при заполненном `archived_at`. Это defensive hardening; штатный `archiveCourier` уже атомарно устанавливает оба поля.
+
+
+## 30.11.2026 — проектные требования безопасности для CRM (реализация не начата)
+
+CRM утверждена как единая система B2C/B2B внутри текущей админ-панели. Полное ТЗ: [CRM_SPEC.md](CRM_SPEC.md).
+
+**Gate:** CRM-разработка запрещена до закрытия P0 текущего IDOR/BOLA-аудита и подтверждения владельцем. Существующий P0 checklist остаётся действующим; запись о CRM не закрывает ни один пункт аудита.
+
+Для каждой будущей сущности (company, contact, lead, deal, activity, task, quote, equipment) определить authenticated actor, permission, object-level owner/scope, допустимые связи и переходы, allowlist полей, audit requirements. Добавить negative PostgreSQL/API tests для чужих object IDs, cross-company relationships, недостаточной роли, revoked/disabled staff, nested resources и stale/replay requests.
+
+Кандидаты permissions описаны в CRM_SPEC.md и не являются действующими grants. Не выводить доступ к клиентам из sales.view, роли operator или доступа к отдельным полям заказа. Утверждённая operator/warehouse policy остаётся без изменений.
+
+CRM использует текущие server-side auth/session и DB adapter conventions. Скрытие UI не считается защитой. Экспорт, массовые операции, вложения и связи между CRM объектами входят в object-level security review.
