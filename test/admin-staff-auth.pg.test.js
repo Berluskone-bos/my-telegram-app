@@ -76,6 +76,14 @@ test('сотрудники: индивидуальный вход, роли, о�
     });
     assert.equal(ownerLogin.status, 200);
     const ownerCookie = cookieOf(ownerLogin);
+    const ownerSession = (await pool.query(
+        'SELECT ip, user_agent FROM admin_sessions WHERE staff_user_id = $1 ORDER BY created_at DESC LIMIT 1',
+        [owner.id]
+    )).rows[0];
+    assert.equal(ownerSession.ip, require('crypto').createHmac('sha256', process.env.WEBHOOK_SECRET)
+        .update('admin-audit-ip:10.10.10.9').digest('hex'),
+        'staff session must store only a purpose-scoped HMAC IP fingerprint');
+    assert.equal(ownerSession.user_agent, null, 'unused raw user-agent must not be stored');
     const ownerMe = await (await call('/api/admin/me', { cookie: ownerCookie })).json();
     assert.equal(ownerMe.role, 'admin');
     assert.equal(ownerMe.legacy, false);
