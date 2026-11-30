@@ -60,7 +60,7 @@
 | API-015 | `POST /api/admin/login` | Публичный вход; origin check, PostgreSQL IP throttling, password/scrypt; legacy key branch остаётся в коде и зависит от наличия ADMIN_API_KEY | `admin_users`, `admin_sessions`, `admin_login_attempts`, `admin_audit` | Проверить legacy branch выключен в prod, brute force, enumeration, timing |
 | API-016 | `POST /api/admin/logout` | Cookie + same-origin check | `admin_sessions`, `admin_audit` | Проверить отзыв только своей сессии, logout неизвестной/чужой cookie |
 | API-017 | `GET /api/admin/me` | `verifyAdmin` | `admin_sessions`, `admin_users` | Проверить отзыв/истечение сессии, no-store |
-| API-018 | `GET /api/admin/audit` | `verifyAdmin` + `staff.manage` | `admin_audit` | Проверить роли, limit, чувствительные поля/IP |
+| API-018 | `GET /api/admin/audit` | `verifyAdmin` + `staff.manage` | `admin_audit` | Роль/limit; API выдаёт только 12-символьный HMAC fingerprint или `legacy`, просмотр журнала сам журналируется |
 | API-019 | `GET /api/admin/staff` | `verifyAdmin` + `staff.manage` | `admin_users` | Проверить доступ ролей и минимизацию полей |
 | API-020 | `POST /api/admin/staff` | `verifyAdmin` + `staff.manage` | `admin_users`, audit | Проверить назначение роли, privilege escalation, валидацию login/password |
 | API-021 | `PATCH /api/admin/staff/:id` | `verifyAdmin` + `staff.manage` | `admin_users`, sessions, audit | Проверить IDOR, изменение собственной роли/последнего admin, поля allowlist |
@@ -888,3 +888,12 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - validateOrder сохраняет в каждой позиции productId, name, volume, price, qty. Поэтому кладовщик без sales.view мог получить цену каждой позиции через API, несмотря на отсутствие общей суммы.
 - Исправление на ветке security/warehouse-order-item-price-filter: warehouse получает из вложенных позиций только name, volume, qty; operator/admin/manager сохраняют прежний контракт. Админ-интерфейс также не показывает суммы ролям без sales.view.
 - Добавлен регрессионный тест с реальной ценой в items[0].price: проверяет, что кладовщик её не получает, а оператор продолжает получать. PR #321 merged (`29ec0d33fd76126ab284325a59a8aa07ec7fcbd1`); PR CI run `46366414757` SUCCESS, main CI run `46366612315` SUCCESS; Railway deployment `f71a46e2-941a-427a-bbf9-ea5b2b87ad5e` SUCCESS. Требуется отдельный production smoke test под ролью warehouse.
+
+
+## 27. 30.11.2026 — административный аудит чтений и IP privacy
+
+- `verifyAdmin` журналирует успешные и запрещённые после аутентификации GET-чтения по allowlist чувствительных route templates: orders, customers, order detail, routes, unassigned orders, staff, couriers и audit log. Обычные polling endpoints намеренно не входят в allowlist.
+- `admin_audit.ip` и `admin_sessions.ip` для новых записей содержат purpose-scoped HMAC-SHA-256, не исходный IP. `admin_sessions.user_agent` для новых сессий не заполняется.
+- `GET /api/admin/audit` возвращает только 12 первых символов HMAC; исторические значения не в формате 64-hex маскируются как `legacy`.
+- Исторические открытые IP в БД не переписываются этой задачей; остаются в пределах действующего retention (sessions cleanup; admin_audit 365 days).
+- Regression tests проверяют sensitive GET audit event, HMAC IP, отсутствие raw IP/User-Agent и маскирование API output. Требуется CI и review перед merge.

@@ -1389,3 +1389,10 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 
 
 - **30.11.2026 — warehouse nested order price fix (PR #321).** В order detail API warehouse теперь получает только name/volume/qty для items; price и productId удаляются на сервере. Admin UI скрывает построчные и итоговую суммы для ролей без sales.view. Unit и HTTP RBAC regression tests покрывают warehouse denial и operator compatibility. PR #321 merged (29ec0d33fd76126ab284325a59a8aa07ec7fcbd1); PR CI 46366414757 SUCCESS; main CI 46366612315 SUCCESS; Railway deployment f71a46e2-941a-427a-bbf9-ea5b2b87ad5e SUCCESS. Production smoke test под warehouse role ещё требуется.
+
+
+## 30.11.2026 — admin audit read events and IP minimization (PR pending)
+- Sensitive authenticated GET reads are being added to the audit stream through a route-template allowlist; normal polling routes are excluded to avoid noisy logs.
+- New admin session/audit writes use a purpose-scoped HMAC-SHA-256 IP fingerprint. Raw User-Agent is no longer stored. The audit API exposes only a 12-character prefix; pre-change raw values are masked as legacy.
+- Historical open IP values are not rewritten; current session cleanup and 365-day audit retention remain in force.
+- Regression tests cover read event creation, IP pseudonymization, no raw User-Agent, and API masking. CI/merge/deployment pending.
