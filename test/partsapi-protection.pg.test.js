@@ -10,7 +10,7 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
     process.env.DATABASE_URL = DB;
     const { pool, initDB } = require('../bot/db');
     await initDB();
-    const { createPostgresRateLimit, hashClientIp, reserveDailyRequest } = require('../bot/partsapi-protection');
+    const { createPostgresRateLimit, createApiRateLimit, hashClientIp, reserveDailyRequest } = require('../bot/partsapi-protection');
     const secret = 'partsapi-protection-test-secret';
     const suffix = Date.now().toString(36);
     const scope = ('test-oil-' + suffix).slice(0, 64);
@@ -51,6 +51,36 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
     assert.equal(stored.rowCount, 1);
     assert.equal(stored.rows[0].ip_hash, ipHash);
     assert.equal(stored.rows[0].ip_hash.includes(ip), false, 'raw IP is not stored');
+
+    // The API factory gives independent route-pattern buckets, shared by separate app instances.
+    const apiFactoryA = createApiRateLimit(pool, secret);
+    const apiFactoryB = createApiRateLimit(pool, secret);
+    const catalogA = apiFactoryA(2, 60_000);
+    const catalogB = apiFactoryB(2, 60_000);
+    const profileA = apiFactoryA(2, 60_000);
+    const routeHit = (limiter, routePath) => hit(limiter, {
+        method: 'GET', baseUrl: '', route: { path: routePath }, path: routePath
+    });
+    const catalogRequests = await Promise.all([
+        routeHit(catalogA, '/api/catalog'),
+        routeHit(catalogB, '/api/catalog'),
+        routeHit(catalogA, '/api/catalog'),
+        routeHit(catalogB, '/api/catalog')
+    ]);
+    assert.equal(catalogRequests.filter(r => r.nextCalled).length, 2,
+        'same route pattern shares its threshold across API instances');
+    assert.equal(catalogRequests.filter(r => r.statusCode === 429).length, 2);
+    assert.equal((await routeHit(profileA, '/api/profile')).nextCalled, true,
+        'different route patterns keep independent policy buckets');
+
+    // A broad global API ceiling is also shared across instances and covers routes without local limits.
+    const globalA = createPostgresRateLimit(pool, 3, 60_000, secret, 'test-api-global');
+    const globalB = createPostgresRateLimit(pool, 3, 60_000, secret, 'test-api-global');
+    const globalRequests = await Promise.all([
+        hit(globalA), hit(globalB), hit(globalA), hit(globalB), hit(globalA)
+    ]);
+    assert.equal(globalRequests.filter(r => r.nextCalled).length, 3);
+    assert.equal(globalRequests.filter(r => r.statusCode === 429).length, 2);
 
     // Migration backfills today's prior logical calls before enforcing the new attempt counter.
     await pool.query('INSERT INTO api_request_log (method, ok) VALUES ($1, true), ($1, true)', [method]);
