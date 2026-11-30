@@ -2313,6 +2313,10 @@ function applyAdminAccess(me) {
             }
         }
 
+        // Общие форматтеры используются KPI, доской заказов и аналитикой магазина.
+        const rub = n => Math.round(Number(n) || 0).toLocaleString('ru-RU');
+        const dmy = value => String(value).slice(8, 10) + '.' + String(value).slice(5, 7) + '.' + String(value).slice(0, 4);
+
         async function loadShopProducts() {
             if (!window.adminHasPermission || !window.adminHasPermission('products.view')) return;
             const addProductButton = document.querySelector('button[onclick="openProductModal()"]');
