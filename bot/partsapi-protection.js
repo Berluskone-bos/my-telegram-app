@@ -73,7 +73,7 @@ function createApiRateLimit(pool, secret = process.env.BOT_TOKEN) {
             const routeIdentity = [
                 String(req.method || 'GET').toUpperCase(),
                 String(req.baseUrl || ''),
-                String(routePattern || req.path || '/')
+                String(routePattern || 'unmatched-route')
             ].join(':');
             const digest = crypto.createHash('sha256').update(routeIdentity).digest('hex').slice(0, 48);
             return 'api-' + digest;
