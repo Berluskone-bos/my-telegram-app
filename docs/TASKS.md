@@ -1581,3 +1581,11 @@
 - [ ] Рассмотреть распределённый IP rate limit и атомарный общий дневной бюджет PartsAPI для нескольких процессов.
 - [ ] Уточнить у PartsAPI юрисдикцию обработки, логирование, субподрядчиков и срок хранения VIN.
 - [ ] Проверить required CI и mergeability; не деплоить до подтверждения владельцем.
+
+
+## 30.11.2026 — nested order item price leak (in progress)
+- [x] Повторно проверить API detail serializer и реальную структуру orders.items.
+- [x] Выявлено: warehouse role не имеет sales.view, но top-level allowlist пропускал вложенные items[].price.
+- [x] Server-side filtering: кладовщик получает только name, volume, qty в позициях заказа.
+- [x] UI скрывает построчные суммы и итоговую сумму для ролей без sales.view.
+- [x] Добавлен regression test; CI/review/merge ещё не выполнены.
