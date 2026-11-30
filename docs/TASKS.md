@@ -1693,3 +1693,13 @@
 - [x] PR #343 merged (`162128bbfa515d5c80c000742d594396cc90bccf`): main-bot `isTrustedAdminSender` now checks configured sender ID, private chat type and chat ID = sender ID.
 - [x] Unit and real-webhook PostgreSQL regression tests passed; final CI run `46483514445` SUCCESS (285 passed, 0 failed).
 - [x] Railway deployment `3bdbecec-85e6-4b1a-b1c8-e2cc85bbb4d8` SUCCESS; `gulf-bot` online 1/1, PostgreSQL online 1/1, no warnings/criticals, pendingWork empty, runtime logs `БОТ ГОТОВ`.
+
+## 30.11.2026 — DB adapter courier owner-boundary hardening
+
+- [x] PR #345 merged (`ec17cd78f7639f7e7c484e7335bc3ed455a84e5a`): `acceptRouteStop` / `startRouteIfAllAccepted` require `expectedCourierId`; `setStopStage` / `failDeliveryStop` / `completeDeliveryStop` require both `expectedCourierId` and `expectedRouteId`.
+- [x] Checked production `bot/courier-bot.js` callers: every courier-facing mutator supplies the Telegram-authenticated courier ID and route ID where required.
+- [x] Added negative PostgreSQL regression assertions for missing owner context; full CI `46488091878` SUCCESS, 285 passed / 0 failed.
+- [x] Railway deployment `f3620b69-6a45-4cee-9112-f438e05eed30` SUCCESS; `gulf-bot` and PostgreSQL online, no warnings/criticals, pendingWork empty, runtime logs `БОТ ГОТОВ`.
+- [~] DB adapter method → caller map: courier route mutation subset closed; remaining exported methods and injected/dynamic callers still need complete mapping.
+- [ ] Complete AST scan and dynamic SQL/query-wrapper alias review.
+- [ ] Complete API route/permission matrix and dedicated negative assertions for all remaining outbox producers; keep IDOR/BOLA audit open until these are closed.
