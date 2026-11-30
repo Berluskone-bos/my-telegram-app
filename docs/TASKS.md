@@ -1665,7 +1665,7 @@
 - [ ] Полноценный AST scan и поиск динамически алиасированных query wrappers остаются дополнительной проверкой.
 - [ ] Завершить полную карту всех Telegram commands/callback_data и точные assertions для каждого mutating callback.
 - [ ] Завершить полный DB adapter method → caller map; courier caller subset и ключевые customer/order paths проверены, но не все методы.
-- [ ] Завершить role matrix для всех admin endpoints и всех mutating operations.
+- [ ] Завершить role matrix для всех admin endpoints и всех mutating operations. PR #340 расширил тесты: settings-only reads (`/api/zones`, `/api/map-links`, `/api/oil/usage`, `/api/geocode`) и запреты на product DELETE / courier reactivate для неадминских ролей. Остаток — перечислить и закрыть все route declarations, включая auth и оставшиеся courier lifecycle paths.
 - [ ] Добавить оставшиеся negative PostgreSQL tests: cross-route stop IDs, stale callbacks, disabled/revoked staff, outbox producer integrity и inconsistent archived-courier assignment response.
 - [ ] Отдельно решить с владельцем, сохранять ли предсказуемые `REF-<Telegram ID>` или переходить на opaque referral tokens; runtime не менялся.
 ## 30.11.2026 — P0 IDOR/BOLA: outbox recipient binding
