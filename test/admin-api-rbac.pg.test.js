@@ -68,12 +68,18 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
     });
     const roleCookies = {};
     let testCourierId = null, testRouteId = null, testOrderId = null, testProductId = null, testOutboxKey = null;
+    let testArchivedCourierId = null, testArchivedCourierOrderId = null;
 
     t.after(async () => {
         server.close();
         if (testRouteId) {
             await pool.query('DELETE FROM route_stops WHERE route_id = $1', [testRouteId]);
             await pool.query('DELETE FROM delivery_routes WHERE id = $1', [testRouteId]);
+        }
+        if (testArchivedCourierOrderId) {
+            await pool.query('DELETE FROM route_stops WHERE order_id = $1', [String(testArchivedCourierOrderId)]);
+            await pool.query('DELETE FROM delivery_routes WHERE courier_id = $1', [testArchivedCourierId]);
+            await pool.query('DELETE FROM orders WHERE id = $1', [testArchivedCourierOrderId]);
         }
         if (testOrderId) await pool.query('DELETE FROM orders WHERE id = $1', [testOrderId]);
         if (testProductId) { await pool.query('DELETE FROM product_approvals WHERE product_id = $1', [testProductId]); await pool.query('DELETE FROM products WHERE id = $1', [testProductId]); }
