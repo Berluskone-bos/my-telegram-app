@@ -32,7 +32,11 @@ test('очередь: отправка, повтор после сбоя, дед
     const { createOutbox } = require('../bot/outbox');
     await initDB();
     await pool.query('DELETE FROM notification_outbox');
-    t.after(async () => { await pool.query('DELETE FROM notification_outbox'); });
+    await pool.query("DELETE FROM widget_messages WHERE kind = 'route' AND ref LIKE 'route-revocation-test-%'");
+    t.after(async () => {
+        await pool.query('DELETE FROM notification_outbox');
+        await pool.query("DELETE FROM widget_messages WHERE kind = 'route' AND ref LIKE 'route-revocation-test-%'");
+    });
 
     let mode = 'ok'; const calls = [];
     const q = createOutbox({ pool, send: async (bot, method, payload) => {
@@ -75,7 +79,7 @@ test('очередь: отправка, повтор после сбоя, дед
     assert.equal((await row(redact)).status, 'sent');
 
     const widgetStore = require('../bot/widget-store');
-    const widgetRef = 'route-revocation-test';
+    const widgetRef = 'route-revocation-test-' + process.pid + '-' + Date.now();
     const widgetSend = await q.enqueue({
         bot: 'courier', method: 'sendWidget', dedupKey: 'route-sheet:' + widgetRef,
         payload: { chat_id: '777002', html: '<div></div>', chat_data: '{}', caption: 'route' },
