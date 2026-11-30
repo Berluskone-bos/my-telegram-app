@@ -55,6 +55,7 @@ test('«Не доставлен»: статус заказа, повторная
         'уведомление записано в той же транзакции');
     let duplicateCallbackCalled = false;
     assert.equal(await db.setStopStage(a.stopId, 'enroute', {
+        expectedCourierId: courier.id, expectedRouteId: a.route.id,
         afterUpdate: async () => { duplicateCallbackCalled = true; }
     }), null, 'повтор — без изменения');
     assert.equal(duplicateCallbackCalled, false, 'повторный этап не создаёт повторное уведомление');
@@ -92,6 +93,7 @@ test('«Не доставлен»: статус заказа, повторная
         'outbox также откатывается');
     const failKey = 'stage-outbox-failed:' + a.stopId;
     assert.equal((await db.failDeliveryStop(a.stopId, 'Клиента нет дома', {
+        expectedCourierId: courier.id, expectedRouteId: a.route.id,
         afterFailure: async ({ client, stop }) => {
             await enqueue(client, { bot: 'client', dedupKey: failKey, payload: { chat_id: String(stop.client_chat_id), text: 'Заказ не доставлен' } });
         }
@@ -100,7 +102,7 @@ test('«Не доставлен»: статус заказа, повторная
         'уведомление фиксируется вместе со статусом');
     assert.equal(await status(a.o.id), 'DELIVERY_FAILED');
     assert.equal((await db.failDeliveryStop(a.stopId, 'Клиента нет дома', { expectedCourierId: courier.id, expectedRouteId: a.route.id })).status, 'already', 'повтор безопасен');
-    assert.equal(await db.setStopStage(a.stopId, 'enroute'), null, 'у закрытой остановки этап не меняется');
+    assert.equal(await db.setStopStage(a.stopId, 'enroute', { expectedCourierId: courier.id, expectedRouteId: a.route.id }), null, 'у закрытой остановки этап не меняется');
     assert.equal(await stock(), 8, 'товар пока у курьера/на складе возврата: остаток не меняется');
     assert.equal((await db.completeDeliveryStop(a.stopId, { expectedCourierId: courier.id, expectedRouteId: a.route.id })).status !== 'completed', true, 'недоставленный нельзя «доставить» старой кнопкой');
     assert.equal(await status(a.o.id), 'DELIVERY_FAILED');
