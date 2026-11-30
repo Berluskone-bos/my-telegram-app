@@ -25,6 +25,7 @@ test('вход в админку: cookie, сессии, защита от под
     app.use(express.json());
     auth.registerRoutes(app);
     app.get('/api/secret', auth.verifyAdmin, (req, res) => res.json({ ok: true }));
+    app.get('/api/orders/:id', auth.verifyAdmin, (_req, res) => res.json({ ok: true }));
     app.put('/api/secret/:id', auth.verifyAdmin, (req, res) => res.json({ ok: true, status: req.body.status }));
     const server = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     // Второй экземпляр имитирует отдельную реплику приложения: лимит должен быть общим.
@@ -59,16 +60,22 @@ test('вход в админку: cookie, сессии, защита от под
     assert.ok(!/Domain=/i.test(sc));
     const token = decodeURIComponent(sc.split(';')[0].split('=')[1]);
     const cookie = sc.split(';')[0];
-    const rows = (await pool.query('SELECT token_hash FROM admin_sessions')).rows;
+    const rows = (await pool.query('SELECT token_hash, ip, user_agent FROM admin_sessions')).rows;
     assert.equal(rows.length, 1);
     assert.notEqual(rows[0].token_hash, token);
     assert.equal(rows[0].token_hash.length, 64);
+    const expectedAuditIp = require('crypto').createHmac('sha256', process.env.WEBHOOK_SECRET)
+        .update('admin-audit-ip:9.9.9.1').digest('hex');
+    assert.equal(rows[0].ip, expectedAuditIp, 'admin session must store only a purpose-scoped HMAC IP fingerprint');
+    assert.equal(rows[0].user_agent, null, 'unused raw user-agent must not be stored');
 
     // 3. сессия работает; чтение без Origin можно, изменение — только с Origin этого же сайта
     const protectedRead = await call('/api/secret', { cookie });
     assert.equal(protectedRead.status, 200);
     assert.equal(protectedRead.headers.get('cache-control'), 'no-store', 'защищённый GET не должен кэшироваться');
     assert.equal((await call('/api/admin/me', { cookie })).status, 200);
+    assert.equal((await call('/api/orders/17', { cookie, headers: { 'x-forwarded-for': '9.9.9.1' } })).status, 200,
+        'sensitive order detail read should be allowed for the authenticated admin');
     assert.equal((await call('/api/secret/1', { method: 'PUT', cookie, body: { status: 'CANCELLED' } })).status, 403, 'без Origin');
     assert.equal((await call('/api/secret/1', { method: 'PUT', cookie, body: { status: 'X' }, headers: { origin: 'https://evil.example' } })).status, 403, 'чужой Origin');
     const put = await call('/api/secret/1', { method: 'PUT', cookie, body: { status: 'CANCELLED' }, headers: { origin } });
@@ -107,6 +114,7 @@ test('вход в админку: cookie, сессии, защита от под
     key = KEY;
 
     // 9. журнал: есть входы, ошибки, изменение, CSRF, выход; ключа и токенов в нём нет
+    await new Promise(resolve => setTimeout(resolve, 50));
     const audit = (await pool.query('SELECT * FROM admin_audit ORDER BY id')).rows;
     const actions = audit.map(a => a.action);
     for (const a of ['login_ok', 'login_fail', 'csrf_blocked', 'logout']) assert.ok(actions.includes(a), 'нет записи ' + a);
@@ -114,6 +122,16 @@ test('вход в админку: cookie, сессии, защита от под
     assert.ok(change && change.detail === 'status=CANCELLED' && change.status === 200);
     const dump = JSON.stringify(audit);
     assert.ok(!dump.includes(KEY) && !dump.includes(token));
+    assert.ok(!dump.includes('9.9.9.1'), 'audit rows must not contain raw IP addresses');
+    assert.ok(audit.some(a => a.action === 'READ GET /api/orders/:id' && a.status === 200),
+        'sensitive GET access must be recorded with the route template');
+    assert.ok(audit.filter(a => a.action === 'login_ok' || a.action.startsWith('READ GET')).every(a => a.ip === expectedAuditIp),
+        'admin audit rows must use the purpose-scoped HMAC IP fingerprint');
+    const auditResponse = await call('/api/admin/audit?limit=100', { cookie });
+    assert.equal(auditResponse.status, 200);
+    const auditRowsForUi = await auditResponse.json();
+    assert.ok(auditRowsForUi.every(a => a.ip === 'legacy' || /^[a-f0-9]{12}$/.test(a.ip)),
+        'audit API exposes only a short fingerprint or legacy marker, never a full IP');
 
     // 10. страница /admin отдаётся сервером с жёстким CSP
     const page = await call('/admin');
