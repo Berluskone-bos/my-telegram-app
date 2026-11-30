@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const DB = require('./test-db').testDatabaseUrl();
 
 test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atomic', {
@@ -17,9 +18,12 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
     const ip = '198.51.100.' + (parseInt(suffix.slice(-2), 36) % 200 + 1);
     const ipHash = hashClientIp(ip, secret);
     const method = ('test_' + suffix).slice(0, 50);
+    const globalScope = ('test-api-global-' + suffix).slice(0, 64);
+    const catalogScope = 'api-' + crypto.createHash('sha256').update('GET::/api/catalog').digest('hex').slice(0, 48);
+    const profileScope = 'api-' + crypto.createHash('sha256').update('GET::/api/profile').digest('hex').slice(0, 48);
 
     t.after(async () => {
-        await pool.query('DELETE FROM api_rate_limits WHERE scope = $1 AND ip_hash = $2', [scope, ipHash]);
+        await pool.query('DELETE FROM api_rate_limits WHERE (scope = $1 OR scope = $2 OR scope = $3 OR scope = $4) AND ip_hash = $5', [scope, globalScope, catalogScope, profileScope, ipHash]);
         await pool.query('DELETE FROM partsapi_daily_usage WHERE method = $1', [method]);
         await pool.query('DELETE FROM api_request_log WHERE method = $1', [method]);
         await pool.end();
@@ -74,8 +78,8 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
         'different route patterns keep independent policy buckets');
 
     // A broad global API ceiling is also shared across instances and covers routes without local limits.
-    const globalA = createPostgresRateLimit(pool, 3, 60_000, secret, 'test-api-global');
-    const globalB = createPostgresRateLimit(pool, 3, 60_000, secret, 'test-api-global');
+    const globalA = createPostgresRateLimit(pool, 3, 60_000, secret, globalScope);
+    const globalB = createPostgresRateLimit(pool, 3, 60_000, secret, globalScope);
     const globalRequests = await Promise.all([
         hit(globalA), hit(globalB), hit(globalA), hit(globalB), hit(globalA)
     ]);
