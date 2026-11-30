@@ -1612,4 +1612,5 @@
 - [x] Keep `user_id`, `user_name`, and `payment_status` hidden from operator; warehouse monetary fields and line prices remain hidden.
 - [x] Sales analytics and financial aggregates guarded by `sales.view` remain restricted; this policy does not widen those endpoints.
 - [x] Strengthen authenticated PostgreSQL API regression test for operator order total, payment method, item price, and hidden payment status.
-- [ ] Verify CI, review, merge, and confirm the test-only change requires no Railway deployment.
+- [x] PR #325 merged (`0776ea8e5ace1dd43a47aeefd20d305a7f314130`); CI run `46369315845` SUCCESS.
+- [x] Test/docs-only change; Railway deployment is not required.

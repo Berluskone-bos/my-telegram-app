@@ -1405,4 +1405,4 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Owner decision: operator keeps order total, per-item prices, and payment method in order list/detail even without `sales.view`.
 - Operator still does not receive `user_id`, `user_name`, or `payment_status`; warehouse continues to receive no monetary fields or line prices.
 - Sales analytics and financial aggregates protected by `sales.view` remain restricted. Do not generalize order-detail access into global sales analytics access.
-- Authenticated PostgreSQL API regression test now explicitly verifies operator total/payment/line price and hidden payment status. CI pending.
+- Authenticated PostgreSQL API regression test explicitly verifies operator total/payment/line price and hidden payment status. PR #325 merged (`0776ea8e5ace1dd43a47aeefd20d305a7f314130`); CI run `46369315845` SUCCESS. Test/docs-only; no Railway deployment required.
