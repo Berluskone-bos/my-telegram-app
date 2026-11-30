@@ -21,7 +21,7 @@ function createPostgresRateLimit(pool, max, windowMs, secret = process.env.BOT_T
         const ipHash = hashClientIp(ip, secret);
         const resolvedScope = typeof scope === 'function' ? scope(req) : scope;
         if (typeof resolvedScope !== 'string' || !resolvedScope || resolvedScope.length > 64) {
-            return res.status(503).json({ success: false, error: 'Service temporarily unavailable' });
+            return res.status(503).json({ success: false, error: 'Service temporarily unavailable', retry: true });
         }
         try {
             const result = await pool.query(
