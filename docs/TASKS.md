@@ -1621,3 +1621,17 @@
 - [x] Унифицирована проверка активного курьера: `is_active=true` и `archived_at IS NULL`.
 - [x] Добавлен regression test на inconsistent archived row (`is_active=true`, `archived_at` заполнен).
 - [ ] Проверить required CI, mergeability и затем обновить документацию о результате.
+
+
+## 30.11.2026 — CRM Автопромойл: архитектурное решение зафиксировано
+
+- [x] Владелец выбрал единую CRM для всего бизнеса: B2C + B2B, все направления в единой целевой системе.
+- [x] Зафиксировано развитие CRM внутри существующей админ-панели, Express backend и Railway PostgreSQL; отдельную систему/БД/авторизацию не создавать.
+- [x] Создано полное архитектурное ТЗ в docs/CRM_SPEC.md.
+- [x] Целевое направление и security/privacy gates зафиксированы в ARCHITECTURE.md, API_DB_SECURITY_INVENTORY.md и PERSONAL_DATA.md.
+- [ ] **BLOCKED:** не начинать CRM migrations, API, UI, RBAC grants, импорт клиентских данных или production changes до завершения IDOR/BOLA-аудита и подтверждения владельцем.
+- [ ] После аудита: провести фактическую schema/API/RBAC inventory, построить ERD, проверить существующие calendar/task модели, customer_profiles и orders, подготовить миграционную спецификацию.
+- [ ] Отдельно согласовать privacy/legal plan и регион хранения до массового наполнения CRM.
+- [ ] Реализовывать по этапам и отдельным PR с negative tests, required CI green и production smoke tests для runtime изменений.
+
+Текущий P0 IDOR/BOLA checklist в docs/API_DB_SECURITY_INVENTORY.md остаётся приоритетом и не считается закрытым.
