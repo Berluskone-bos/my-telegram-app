@@ -986,3 +986,26 @@ CRM использует текущие server-side auth/session и DB adapter c
 - Проверены только имена переменных сервиса `gulf-bot` в Railway environment `production`; значения переменных не запрашивались и не выводились. В полном списке rendered service variables `ADMIN_API_KEY` отсутствует. Это включает применимые shared/reference variables для сервиса.
 - При отсутствии ключа legacy login path отвечает 503; `test/admin-auth.pg.test.js` уже проверяет этот fail-closed сценарий.
 - Статус: **PRODUCTION_CONFIG_REVIEWED — legacy key login сейчас отключён конфигурацией**. Это не удаляет кодовую compatibility branch: добавление `ADMIN_API_KEY` в будущем снова активирует вход с полной ролью admin. Не добавлять эту переменную в production; предпочтительно удалить legacy branch после отдельного согласования миграции тестов/bootstrap.
+
+
+## 32. 30.11.2026 — courier DB adapter caller scope и оставшиеся прямые SQL-модули
+
+### Courier identity → route/stop scope
+
+- Все runtime callsites `getCourierByTelegramId` в `bot/courier-bot.js` просмотрены. Сам DB method возвращает запись по Telegram ID без active/archive filter; поэтому он не считается авторизационной границей.
+- Route reads в курьерских callbacks/handlers далее вызывают `getRouteByIdForCourier(routeId, courier.id)`, который в одном SQL требует route ID + courier ID + `is_active=true` + `archived_at IS NULL`. Команды `/today` и главный экран получают courier ID после `requireActiveCourier`; `getRoutesByDateAndCourier` дополнительно фильтрует active/non-archived courier в SQL.
+- Callback flow выполняет общий private-chat/sender gate, затем проверяет маршрут и принадлежность stop. Handoff item дополнительно проверяет stop membership; handoff confirmation повторно передаёт `expectedCourierId` в DB mutator.
+- Проверены production callers mutators: `acceptRouteStop`, `startRouteIfAllAccepted`, `setStopStage`, `failDeliveryStop`, `completeDeliveryStop`, `setStopEta`, `updateStopPhoto`, `markRouteHandoffStopReceived`, `confirmRouteHandoff`. Все реальные runtime callsites передают authenticated courier ID; для stage/failure/completion передаётся также route ID. DB слой повторно проверяет route/stop membership и active/non-archived courier в SQL или транзакции.
+- `getRouteStopAtClient` связывает route ID + stop ID + courier ID и active/non-archived courier в одном SQL. `setStopEta` связывает stop ID + route ID + courier ID и active/non-archived courier в одном UPDATE.
+- `getRouteById` остаётся unscoped helper. Текущие runtime callers: административные route endpoints под `routes.manage/settings.manage`, trusted-admin callback отмены заказа и чтение после успешного `confirmRouteHandoff`. Не использовать его для нового courier-facing caller без предварительного scoped gate.
+- `activeRouteNumberForOrder` используется route-service только в административном route build flow; возвращает только route number. `courierIdForOrder` не имеет production caller в текущем code search.
+- Статус: **STATIC_REVIEWED по runtime callsites**. Это не заменяет negative PostgreSQL tests на каждый mutator; соответствующие P0 test gaps сохраняются.
+
+### Дополнительные прямые SQL-модули
+
+- `bot/admin-dashboard.js`: endpoint требует `dashboard.view`; customer names, order totals/revenue и inventory projections независимо фильтруются по `customers.view`, `sales.view`, `inventory.view/products.view`. Глобальные агрегаты заказов/статусов — сознательная dashboard projection. Существующий `test/admin-dashboard-rbac.pg.test.js` покрывает role-specific projection.
+- `bot/partsapi-protection.js`: PostgreSQL rate limit атомарен по `scope + HMAC(ip)`; raw IP не сохраняется. Route scope строится из HTTP method/baseUrl/route template, а не конкретного customer/order ID. Общий дневной budget PartsAPI обновляется атомарным UPSERT с верхним лимитом.
+- `bot/telegram-state-store.js`: каждый read/update/delete scoped одновременно по `bot_name + chat_id + user_id + state_key`; Telegram IDs валидируются как числовые строки. Текущие courier callers используют private chat guard, где chat ID совпадает с sender ID; state payload не принимается из HTTP API.
+- `bot/telegram-update-inbox.js`: inbox scoped по `bot_name + update_id`; claim требует positive Telegram update ID, payload ограничен 1 MiB, а renew/complete/fail требуют непредсказуемый lease UUID. Runtime callers находятся за отдельными Telegram webhook secret checks.
+- `bot/db.js`: прямые SQL вызовы относятся к schema init/migrations и lifecycle, а не к пользовательским объектным API; включены в общий SQL inventory, но не являются самостоятельным HTTP object-access boundary.
+- Статус: **STATIC_REVIEWED** для перечисленных модулей; отдельные concurrency/negative tests существуют для rate limit, inbox и dashboard, но не каждый внутренний helper покрыт тестом.

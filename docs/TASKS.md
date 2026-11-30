@@ -1648,6 +1648,7 @@
 - [ ] Добавить HTTP integration tests для product-image upload (unauthenticated/insufficient role), unknown key, redirect и cache headers.
 - [ ] Проверить фактическое содержимое production bucket: namespace `products/` должен содержать только публичные изображения каталога.
 - [ ] Добавить отдельный test для inconsistent courier row (`is_active=true`, `archived_at IS NOT NULL`) на одиночном `/api/orders/:id/assign`; DB guard уже fail-closed, но endpoint сейчас может ответить 500 вместо 409.
+- [x] Сопоставить дополнительные прямые SQL-модули: `admin-dashboard.js`, `partsapi-protection.js`, `telegram-state-store.js`, `telegram-update-inbox.js`, `route-sheet.js`, `cancel-flow.js`; их owner/role boundaries описаны в API_DB_SECURITY_INVENTORY.md.
 - [ ] Завершить AST/grep scan всех runtime SQL callsites и связать каждый callsite с caller, actor/permission и объектной областью.
 - [ ] Завершить трассировку каждого DB adapter method до всех callers и точных test assertions.
 - [x] Проверить production Railway variable names для legacy admin login: `ADMIN_API_KEY` отсутствует в полном списке rendered variables сервиса `gulf-bot`; значения секретов не читались. При отсутствии ключа login branch возвращает 503, это покрыто `test/admin-auth.pg.test.js`.
