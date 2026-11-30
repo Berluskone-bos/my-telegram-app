@@ -39,11 +39,11 @@ async function deliverOrder(db, pool, order, { keepRoute = false } = {}) {
                 comment: ''
             }]
         });
-        const accepted = await db.acceptRouteStop(route.id, route.stops[0].id);
+        const accepted = await db.acceptRouteStop(route.id, route.stops[0].id, { expectedCourierId: courier.id });
         if (!['accepted', 'already'].includes(accepted.status)) throw new Error('Не удалось принять остановку: ' + accepted.status);
-        const started = await db.startRouteIfAllAccepted(route.id);
+        const started = await db.startRouteIfAllAccepted(route.id, { expectedCourierId: courier.id });
         if (!['started', 'already'].includes(started.status)) throw new Error('Не удалось начать маршрут: ' + started.status);
-        const completed = await db.completeDeliveryStop(route.stops[0].id);
+        const completed = await db.completeDeliveryStop(route.stops[0].id, { expectedCourierId: courier.id, expectedRouteId: route.id });
         if (!['completed', 'already'].includes(completed.status)) throw new Error('Не удалось завершить доставку: ' + completed.status);
         return { ...completed, route, stopId: route.stops[0].id, courierId: courier.id };
     } finally {
