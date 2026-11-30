@@ -66,6 +66,7 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
         child.kill();
         await pool.query("DELETE FROM telegram_update_inbox WHERE bot_name = 'main' AND update_id = ANY($1::bigint[])", [[910001, 910002, 910003, 910004, 910005]]);
         await pool.query("DELETE FROM notification_outbox WHERE payload::text LIKE $1", [`%777005%`]);
+        await pool.query("DELETE FROM notification_outbox WHERE dedup_key IN (SELECT 'order-admin:' || id FROM orders WHERE user_id = 777005)");
         await pool.query("DELETE FROM widget_messages WHERE kind = 'tracker' AND ref IN (SELECT order_number FROM orders WHERE user_id = 777005)");
         await pool.query('DELETE FROM orders WHERE id = $1 OR user_id IN (777005, 777006, 777007, 777008)', [order.id]);
         await pool.query('DELETE FROM products WHERE id = $1', [productId]);
@@ -118,6 +119,7 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
         type: 'order',
         userId: 999999,
         userName: 'Поддельное имя',
+        chat_id: 999999,
         items: [{ productId, qty: 1 }],
         phone: '+79991112233',
         address: 'Санкт-Петербург, ул. Тестовая, д. 5',
@@ -147,6 +149,21 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
     )).rows[0], 'заказ от доверенного Web App sender не создан');
     assert.equal(String(created.user_id), '777005', 'владелец взят из msg.from.id');
     assert.equal(created.user_name, 'Доверенный Клиент', 'имя взято из Telegram sender, не из JSON payload');
+
+    // Outbox recipients must use the authenticated Telegram identity and server configuration,
+    // never userId/chat_id supplied inside the untrusted Web App JSON.
+    const clientNotice = (await pool.query(
+        `SELECT payload->>'chat_id' AS chat_id FROM notification_outbox WHERE dedup_key = $1`,
+        ['order-client:' + created.id]
+    )).rows[0];
+    assert.ok(clientNotice, 'client order notification is durably queued');
+    assert.equal(clientNotice.chat_id, '777005', 'client outbox recipient is the private Telegram sender, not spoofed userId/chat_id');
+    const adminNotice = (await pool.query(
+        `SELECT payload->>'chat_id' AS chat_id FROM notification_outbox WHERE dedup_key = $1`,
+        ['order-admin:' + created.id]
+    )).rows[0];
+    assert.ok(adminNotice, 'admin order notification is durably queued');
+    assert.equal(adminNotice.chat_id, '4242', 'admin recipient comes from server-side ADMIN_CHAT_ID');
 
     // Нет sender, несовпадающий private chat и group chat не должны создавать заказ.
     await sendUpdate({
