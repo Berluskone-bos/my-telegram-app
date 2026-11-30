@@ -72,7 +72,6 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
     );
     assert.equal(Number(today.rows[0].request_count), 1);
 
-    await pool.end();
 });
 
 test('PartsAPI cache hit does not reserve a paid daily request', async () => {
