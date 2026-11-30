@@ -74,6 +74,27 @@ test('очередь: отправка, повтор после сбоя, дед
     }, 'delete target is resolved from the original sent row, not client-supplied IDs');
     assert.equal((await row(redact)).status, 'sent');
 
+    const widgetStore = require('../bot/widget-store');
+    const widgetRef = 'route-revocation-test';
+    const widgetSend = await q.enqueue({
+        bot: 'courier', method: 'sendWidget', dedupKey: 'route-sheet:' + widgetRef,
+        payload: { chat_id: '777002', html: '<div></div>', chat_data: '{}', caption: 'route' },
+        widget: { kind: 'route', ref: widgetRef, state: {} }
+    });
+    await q.processOnce();
+    assert.equal((await widgetStore.get(pool, 'route', widgetRef)).active, true);
+    const widgetDelete = await q.enqueue({
+        bot: 'courier', method: 'deleteMessage', payload: {},
+        dedupKey: 'redact:route-widget:' + widgetRef,
+        dependsOn: 'route-sheet:' + widgetRef,
+        editOutboxMessage: 'route-sheet:' + widgetRef,
+        onSent: { deactivateWidget: { kind: 'route', ref: widgetRef } }
+    });
+    await q.processOnce();
+    assert.equal((await row(widgetDelete)).status, 'sent');
+    assert.equal((await widgetStore.get(pool, 'route', widgetRef)).active, false,
+        'widget stays inactive even when the original send completed after the transfer transaction');
+
     const missingRedact = await q.enqueue({
         bot: 'courier', method: 'deleteMessage', payload: {},
         dedupKey: 'redact:missing-route-sheet',
