@@ -118,6 +118,7 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
         type: 'order',
         userId: 999999,
         userName: 'Поддельное имя',
+        chat_id: 999999,
         items: [{ productId, qty: 1 }],
         phone: '+79991112233',
         address: 'Санкт-Петербург, ул. Тестовая, д. 5',
@@ -147,6 +148,21 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
     )).rows[0], 'заказ от доверенного Web App sender не создан');
     assert.equal(String(created.user_id), '777005', 'владелец взят из msg.from.id');
     assert.equal(created.user_name, 'Доверенный Клиент', 'имя взято из Telegram sender, не из JSON payload');
+
+    // Outbox recipients must use the authenticated Telegram identity and server configuration,
+    // never userId/chat_id supplied inside the untrusted Web App JSON.
+    const clientNotice = (await pool.query(
+        `SELECT payload->>'chat_id' AS chat_id FROM notification_outbox WHERE dedup_key = $1`,
+        ['order-client:' + created.id]
+    )).rows[0];
+    assert.ok(clientNotice, 'client order notification is durably queued');
+    assert.equal(clientNotice.chat_id, '777005', 'client outbox recipient is the private Telegram sender, not spoofed userId/chat_id');
+    const adminNotice = (await pool.query(
+        `SELECT payload->>'chat_id' AS chat_id FROM notification_outbox WHERE dedup_key = $1`,
+        ['order-admin:' + created.id]
+    )).rows[0];
+    assert.ok(adminNotice, 'admin order notification is durably queued');
+    assert.equal(adminNotice.chat_id, '4242', 'admin recipient comes from server-side ADMIN_CHAT_ID');
 
     // Нет sender, несовпадающий private chat и group chat не должны создавать заказ.
     await sendUpdate({
