@@ -35,7 +35,7 @@ test('заказ через API: сообщения клиенту и админ
         child.kill();
         await pool.query('DELETE FROM notification_outbox');
         await pool.query("DELETE FROM orders WHERE user_id = 777005");
-        await pool.query("DELETE FROM customer_profiles WHERE user_id = 777005");
+        await pool.query("DELETE FROM customer_profiles WHERE user_id IN (777005, 777006)");
         await pool.query('DELETE FROM products WHERE id = $1', [pid]);
         await pool.end();
     });
@@ -47,18 +47,30 @@ test('заказ через API: сообщения клиенту и админ
 
     const endpoint = `http://127.0.0.1:${port}/api/order`;
     const signedUser = signedInitData(token, { id: 777005, first_name: 'Тест' });
-    const profileGet = await fetch(`http://127.0.0.1:${port}/api/profile`, {
+    await pool.query(
+        "INSERT INTO customer_profiles (user_id, name, phone) VALUES ('777006', 'Чужой профиль', '+79990006666') ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name, phone = EXCLUDED.phone"
+    );
+    const profileGet = await fetch(`http://127.0.0.1:${port}/api/profile?userId=777006`, {
         headers: { 'X-Telegram-Init-Data': signedUser }
     });
     assert.equal(profileGet.status, 200);
     assert.equal(profileGet.headers.get('cache-control'), 'no-store', 'профиль с телефоном не должен кэшироваться');
+    assert.equal((await profileGet.json()).profile.phone, '', 'query userId не меняет владельца профиля на чужой ID');
     const profilePut = await fetch(`http://127.0.0.1:${port}/api/profile`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': signedUser },
-        body: JSON.stringify({ phone: '+79991112233' })
+        body: JSON.stringify({ userId: 777006, name: 'Поддельное имя', phone: '+79991112233' })
     });
     assert.equal(profilePut.status, 200);
     assert.equal(profilePut.headers.get('cache-control'), 'no-store', 'ответ сохранения профиля не должен кэшироваться');
+    const savedProfile = await profilePut.json();
+    assert.equal(savedProfile.profile.name, 'Тест', 'имя профиля берётся из подписанного Telegram sender, не из body');
+    assert.equal(savedProfile.profile.phone, '+79991112233');
+    const foreignProfile = (await pool.query(
+        'SELECT name, phone FROM customer_profiles WHERE user_id = $1', ['777006']
+    )).rows[0];
+    assert.deepEqual(foreignProfile, { name: 'Чужой профиль', phone: '+79990006666' },
+        'поддельный userId в query/body не позволяет читать или изменять чужой профиль');
 
     const missingAuth = await fetch(endpoint, {
         method: 'POST',
