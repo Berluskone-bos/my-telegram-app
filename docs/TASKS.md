@@ -1671,7 +1671,7 @@
 ## 30.11.2026 — P1 BOLA: revoke former courier access after emergency route transfer
 
 - [x] Зафиксирован подтверждённый stale read: `getRouteByIdForCourier` и `route-sheet.loadSheet` раскрывали `transferred` stops прежнему владельцу source route после передачи.
-- [x] В courier-scoped DB read и route sheet исключены остановки со статусом `transferred`; полная история остаётся только во внутреннем/admin `getRouteById`.
+- [x] В courier-scoped `getRouteByIdForCourier`, `getRoutesByDateAndCourier` и `route-sheet.loadSheet` исключены остановки со статусом `transferred`; полная история остаётся только во внутреннем/admin `getRoutes/getRouteById`.
 - [x] На transfer деактивируется старый widget, supersede-ятся исходные assignment/route-sheet sends, а outbox ставит зависимые `deleteMessage` jobs для уже отправленных старому курьеру карточек и маршрутного листа.
 - [x] Добавлена безопасная outbox-ссылка `editOutboxMessage`: ID сообщения разрешается только по `bot + dedup_key + status='sent'`, а не из пользовательского payload.
 - [x] Добавлены regression assertions в `test/route-transfer.pg.test.js` и `test/outbox.pg.test.js`.
