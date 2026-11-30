@@ -803,6 +803,12 @@ app.use((req, res, next) => {
     next();
 });
 
+// Apply the shared API ceiling before JSON parsing and route handlers.
+// CORS preflight has already returned above and does not consume the API request budget.
+// Shared safety ceiling for every /api endpoint, including admin and courier routes
+// that do not declare a narrower per-route policy. Exempt OPTIONS at the CORS layer above.
+app.use('/api', globalApiRateLimit);
+
 app.use(express.json({ limit: '256kb' }));
 app.use((err, req, res, next) => {
     if (err && err.type === 'entity.parse.failed') {
@@ -814,10 +820,6 @@ app.use((err, req, res, next) => {
     next(err);
 });
 
-
-// Shared safety ceiling for every /api endpoint, including admin and courier routes
-// that do not declare a narrower per-route policy. Exempt OPTIONS at the CORS layer above.
-app.use('/api', globalApiRateLimit);
 
 // ═══════════════════════════════════════════
 // КУРЬЕР-БОТ
