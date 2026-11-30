@@ -163,6 +163,32 @@ function createRouteService({ db, geocoder = null, queue, planner = defaultPlann
             sourceRouteId, expectedSourceCourierId: sourceCourierId, targetCourierId: targetCourier.id,
             routeNumber, routeDate, reason, handoffLocation, orderedStopIds: sequence.map(s => s.id), actorLogin,
             afterTransfer: async ({ client, route: createdRoute, stops, sourceCourier }) => {
+                // Revoke the previous courier's sent cards and route sheet.
+                // Supersede original sends and make delete jobs depend on them to close the sending race.
+                if (typeof queue.supersede !== 'function' ||
+                    typeof queue.deleteMessageByStop !== 'function' ||
+                    typeof queue.deleteMessageByOutbox !== 'function' ||
+                    typeof queue.deactivateWidget !== 'function') {
+                    throw new Error('queue does not support transferred-route message revocation');
+                }
+                await queue.deactivateWidget('route', sourceRouteId, client);
+                for (const item of sequence) {
+                    const originalKey = `assign:${item.id}`;
+                    await queue.supersede(originalKey, client);
+                    await queue.deleteMessageByStop(item.id, {
+                        dedupKey: `route-transfer-redact-stop:${sourceRouteId}:${item.id}`,
+                        dependsOn: originalKey,
+                        db: client
+                    });
+                }
+                for (const originalKey of [`route-sheet:${sourceRouteId}`, `fb:route-sheet:${sourceRouteId}`]) {
+                    await queue.supersede(originalKey, client);
+                    await queue.deleteMessageByOutbox(originalKey, {
+                        dedupKey: `route-transfer-redact-sheet:${sourceRouteId}:${originalKey}`,
+                        dependsOn: originalKey,
+                        db: client
+                    });
+                }
                 const stopTextList = sequence.map((item, i) => `${i + 1}. ${escapeHtml(item.order_number || '')} — ${escapeHtml(item.address || '')}`).join('\n');
                 const sheet = `<b>Переданный маршрут ${escapeHtml(createdRoute.route_number)}</b>: ${stops.length} точек\n` +
                     `<b>Место получения заказов:</b> ${escapeHtml(handoffLocation)}\n` +
