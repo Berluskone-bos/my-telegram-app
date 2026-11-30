@@ -31,7 +31,7 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
 
     const firstReplica = createPostgresRateLimit(pool, 3, 60_000, secret, scope);
     const secondReplica = createPostgresRateLimit(pool, 3, 60_000, secret, scope);
-    async function hit(limiter) {
+    async function hit(limiter, request = {}) {
         let nextCalled = false;
         let statusCode = 200;
         const headers = {};
@@ -40,7 +40,7 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
             status(value) { statusCode = value; return this; },
             json(body) { this.body = body; return this; }
         };
-        await limiter({ ip }, response, () => { nextCalled = true; });
+        await limiter({ ip, ...request }, response, () => { nextCalled = true; });
         return { nextCalled, statusCode, headers, body: response.body };
     }
 
