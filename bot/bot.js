@@ -864,7 +864,12 @@ try {
 try {
     const { registerOilRoutes } = require('./oil-routes');
     const { pool: dbPool } = require('./db');
-    registerOilRoutes(app, { pool: dbPool, rateLimit, verifyAdmin: require('./admin-auth').instance().verifyAdmin });
+    const { createPostgresRateLimit } = require('./partsapi-protection');
+    const oilRateLimit = createPostgresRateLimit(dbPool, 30, 60_000);
+    registerOilRoutes(app, {
+        pool: dbPool, rateLimit, distributedRateLimit: oilRateLimit,
+        verifyAdmin: require('./admin-auth').instance().verifyAdmin
+    });
     console.log('[OK] Подбор масла подключён');
 } catch (e) {
     console.warn('[ВНИМАНИЕ] Подбор масла не загружен:', sanitizeLog(e.message));
