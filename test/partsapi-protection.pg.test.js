@@ -21,6 +21,7 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
     t.after(async () => {
         await pool.query('DELETE FROM api_rate_limits WHERE scope = $1 AND ip_hash = $2', [scope, ipHash]);
         await pool.query('DELETE FROM partsapi_daily_usage WHERE method = $1', [method]);
+        await pool.query('DELETE FROM api_request_log WHERE method = $1', [method]);
         await pool.end();
     });
 
@@ -51,10 +52,13 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
     assert.equal(stored.rows[0].ip_hash, ipHash);
     assert.equal(stored.rows[0].ip_hash.includes(ip), false, 'raw IP is not stored');
 
+    // Migration backfills today's prior logical calls before enforcing the new attempt counter.
+    await pool.query('INSERT INTO api_request_log (method, ok) VALUES ($1, true), ($1, true)', [method]);
+    await initDB();
     const reservations = await Promise.all(
         Array.from({ length: 20 }, () => reserveDailyRequest(pool, method, 5))
     );
-    assert.equal(reservations.filter(Boolean).length, 5, 'concurrent reservations cannot exceed daily cap');
+    assert.equal(reservations.filter(Boolean).length, 3, 'two prior calls plus reservations cannot exceed daily cap');
     const usage = await pool.query(
         'SELECT request_count FROM partsapi_daily_usage WHERE method = $1 AND usage_date = CURRENT_DATE',
         [method]
