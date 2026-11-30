@@ -257,7 +257,7 @@ function createAdminAuth({ pool, getKey, absoluteMs = 12 * 3600e3, idleMs = 2 * 
                     'INSERT INTO admin_sessions (token_hash, role, staff_user_id, expires_at, ip, user_agent) ' +
                     'VALUES ($1,$2,$3,NOW() + ($4::text || \' milliseconds\')::interval,$5,$6)',
                     [hashToken(token), freshUser.role, freshUser.userId, String(absoluteMs),
-                     String(req.ip || '').slice(0, 64), String(req.headers['user-agent'] || '').slice(0, 200)]
+                     auditIpKey(req.ip), null]
                 );
                 await client.query('COMMIT');
             }
