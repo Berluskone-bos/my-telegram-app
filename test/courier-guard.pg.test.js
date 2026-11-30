@@ -165,7 +165,24 @@ test('курьерский бот: кнопки отменённого зака�
     assert.equal(await db.getRouteStopAtClient(foreignRoute.id, foreignStopId + 1, courier.id), null,
         'посторонний курьер не получает остановку, даже если она находится у клиента');
     await pool.query("UPDATE route_stops SET status = 'pending', stage = NULL WHERE id = $1", [foreignStopId]);
-    const foreignActions = ['showroute_' + foreignRoute.id, 'startroute_' + foreignRoute.id, 'deliver_' + foreignRoute.id + '_' + foreignStopId + '_accept'];
+    const foreignActions = [
+        'showroute_' + foreignRoute.id,
+        'startroute_' + foreignRoute.id,
+        'optimizeroute_' + foreignRoute.id,
+        'reportroute_' + foreignRoute.id,
+        'routeissue_' + foreignRoute.id + '_breakdown',
+        'deliver_' + foreignRoute.id + '_' + foreignStopId + '_accept',
+        'deliver_' + foreignRoute.id + '_' + foreignStopId + '_enroute',
+        'deliver_' + foreignRoute.id + '_' + foreignStopId + '_arrived',
+        'deliver_' + foreignRoute.id + '_' + foreignStopId + '_done',
+        'delivered_' + foreignRoute.id + '_' + foreignStopId,
+        'quickdelivered_' + foreignRoute.id + '_' + foreignStopId,
+        'failed_' + foreignRoute.id + '_' + foreignStopId,
+        'failreason_' + foreignRoute.id + '_' + foreignStopId + '_nohome',
+        'pickstop_' + foreignRoute.id + '_' + foreignStopId,
+        'handoffitem_' + foreignRoute.id + '_' + foreignStopId,
+        'handoffconfirm_' + foreignRoute.id
+    ];
     assert.equal(await db.getRouteByIdForCourier(foreignRoute.id, courier.id), null,
         'SQL-метод чтения маршрута не возвращает данные другому курьеру');
     const scopedOwnerRoute = await db.getRouteByIdForCourier(foreignRoute.id, otherCourier.id);
