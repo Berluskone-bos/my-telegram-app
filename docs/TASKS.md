@@ -1666,7 +1666,9 @@
 - [ ] Завершить полную карту всех Telegram commands/callback_data и точные assertions для каждого mutating callback.
 - [ ] Завершить полный DB adapter method → caller map; courier caller subset и ключевые customer/order paths проверены, но не все методы.
 - [ ] Завершить role matrix для всех admin endpoints и всех mutating operations. PR #340 расширил тесты: settings-only reads (`/api/zones`, `/api/map-links`, `/api/oil/usage`, `/api/geocode`) и запреты на product DELETE / courier reactivate для неадминских ролей. Остаток — перечислить и закрыть все route declarations, включая auth и оставшиеся courier lifecycle paths.
-- [ ] Добавить оставшиеся negative PostgreSQL tests: cross-route stop IDs, stale callbacks, disabled/revoked staff, outbox producer integrity и inconsistent archived-courier assignment response.
+- [x] Проверены существующие negative PostgreSQL tests для cross-route stop IDs, stale courier callbacks, disabled couriers и disabled/revoked staff: `test/courier-guard.pg.test.js`, `test/admin-staff-auth.pg.test.js`, `test/admin-api-rbac.pg.test.js`.
+- [x] Inconsistent archived-courier single-order assignment (`is_active=true`, `archived_at IS NOT NULL`) закрыт PR #336: API отвечает 409, заказ остаётся без изменений, маршрут не создаётся.
+- [~] Outbox producer integrity: new-order recipient binding закрыт PR #338; общая карта основных producers есть, но dedicated negative assertions для каждого producer path остаются открытыми.
 - [ ] Отдельно решить с владельцем, сохранять ли предсказуемые `REF-<Telegram ID>` или переходить на opaque referral tokens; runtime не менялся.
 ## 30.11.2026 — P0 IDOR/BOLA: outbox recipient binding
 
