@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('crypto');
+let rateLimitCleanupTick = 0;
+let dailyUsageCleanupTick = 0;
 
 function hashClientIp(ip, secret) {
     if (!secret) throw new Error('Rate-limit HMAC secret is not configured');
@@ -37,6 +39,9 @@ function createPostgresRateLimit(pool, max, windowMs, secret = process.env.BOT_T
                 [scope, ipHash, max, windowMs]
             );
 
+            if (++rateLimitCleanupTick % 250 === 0) {
+                pool.query("DELETE FROM api_rate_limits WHERE updated_at < NOW() - INTERVAL '1 day'").catch(() => {});
+            }
             if (Number(result.rows[0].request_count) > max) {
                 res.set('Retry-After', String(result.rows[0].retry_after));
                 return res.status(429).json({ success: false, error: 'Too many requests' });
@@ -63,6 +68,9 @@ async function reserveDailyRequest(pool, method, dailyLimit) {
          RETURNING request_count`,
         [method, dailyLimit]
     );
+    if (++dailyUsageCleanupTick % 500 === 0) {
+        pool.query("DELETE FROM partsapi_daily_usage WHERE usage_date < CURRENT_DATE - 90").catch(() => {});
+    }
     return result.rowCount === 1;
 }
 
