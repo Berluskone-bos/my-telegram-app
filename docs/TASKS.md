@@ -1460,7 +1460,7 @@
 - [x] Проследить основные producers `onSent.stopId`, `editStopMessage` и `editRef` в route-service, cancel-flow, route-sheet, tracker и summary.
 - [x] Исправить классификацию SQL lookup заказа в adminBot: перед ним есть `isTrustedAdmin`; не считать его courier callback.
 - [x] Найти существующий тест, подтверждающий выдачу stock indicators роли operator без `inventory.view`; вынести это в решение бизнес-политики, не объявлять уязвимостью.
-- [ ] Добавить negative test для поддельного admin cancel callback от не-trusted sender.
+- [x] Negative test для поддельного main-bot admin cancel callback от не-trusted sender есть в `test/main-telegram-handler-security.pg.test.js`; дополнительная private-chat binding regression закрыта PR #343.
 - [ ] Проверить retry API на неизменяемость payload/recipient и запрет для низших ролей.
 - [ ] Проверить route-sheet expectedCourierId по всем callers, включая чужого и архивного курьера.
 - [ ] Получить решение по видимости stock movements для operator.
@@ -1474,10 +1474,10 @@
 - [x] Сопоставить client rating/cancel callbacks, admin activation/cancel callbacks, courier route callbacks, tracker widget_query и web_app_data с их identity/owner checks.
 - [x] Проверить private chat sender binding и route/stop owner gates для courier callbacks.
 - [x] Сверить существующие handler-level PostgreSQL tests для чужих маршрутов, group callbacks, malformed IDs, inactive courier, повторных доставок и rating.
-- [ ] Добавить adminBot handler-level tests на spoofed sender для activate_courier и cancel.
-- [ ] Добавить client cancel handler-level test для не-admin sender и подтвердить контракт ADMIN_CHAT_ID.
-- [ ] Добавить web_app_data handler tests: spoofed payload.userId, missing sender, chat/from mismatch.
-- [ ] Проверить точные negative cases widgets.pg.test.js (foreign sender/chat/order, stale widget, duplicate rating).
+- [x] AdminBot handler-level tests на spoofed sender для `activate_courier` и `cancel` есть в `test/admin-callback-security.pg.test.js`.
+- [x] Main-bot `cancel_<orderId>` callback отклоняет не-admin sender; проверено реальным webhook test. PR #343 дополнительно требует private chat, совпадающий с sender ID; `ADMIN_CHAT_ID` используется как trusted sender ID и адресат admin notifications.
+- [x] `test/main-telegram-handler-security.pg.test.js` покрывает spoofed payload `userId`/`chat_id`, missing sender, private chat/from mismatch и group chat.
+- [x] `test/widgets.pg.test.js` проверяет foreign sender, `from/chat` mismatch, stale/unknown message, cross-owner widget binding, not-delivered status и duplicate rating без повторного начисления.
 - [ ] Оценить durable update_id inbox вместо process-local Map при multi-replica/restart.
 - [ ] Завершить перечень команд и message handlers (/start, /summary, courier registration/profile/reason flows).
 
@@ -1688,3 +1688,8 @@
 - [ ] Manual production smoke test: передать тестовый маршрут A→B; убедиться, что A не видит переданные адреса через старые кнопки/маршрутный лист, а B получает stops и может завершить доставку. Использовать только тестовые данные.
 - [ ] Учесть ограничение: ранее отправленные ad-hoc `sendRouteDetails` сообщения без сохранённого message ID и пользовательские копии нельзя гарантированно отозвать.
 - [ ] Отдельно решить долгосрочное хранение route-sheet message references: outbox purges sent rows after 14 days; widget деактивируется, но старый widget/fallback message старше retention может остаться в истории.
+## 30.11.2026 — Telegram admin callback private-chat binding
+
+- [x] PR #343 merged (`162128bbfa515d5c80c000742d594396cc90bccf`): main-bot `isTrustedAdminSender` now checks configured sender ID, private chat type and chat ID = sender ID.
+- [x] Unit and real-webhook PostgreSQL regression tests passed; final CI run `46483514445` SUCCESS (285 passed, 0 failed).
+- [x] Railway deployment `3bdbecec-85e6-4b1a-b1c8-e2cc85bbb4d8` SUCCESS; `gulf-bot` online 1/1, PostgreSQL online 1/1, no warnings/criticals, pendingWork empty, runtime logs `БОТ ГОТОВ`.
