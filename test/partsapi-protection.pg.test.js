@@ -1,0 +1,90 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const DB = require('./test-db').testDatabaseUrl();
+
+test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atomic', {
+    skip: DB ? false : 'нет TEST_DATABASE_URL'
+}, async t => {
+    process.env.DATABASE_URL = DB;
+    const { pool, initDB } = require('../bot/db');
+    await initDB();
+    const { createPostgresRateLimit, hashClientIp, reserveDailyRequest } = require('../bot/partsapi-protection');
+    const secret = 'partsapi-protection-test-secret';
+    const suffix = Date.now().toString(36);
+    const scope = ('test-oil-' + suffix).slice(0, 64);
+    const ip = '198.51.100.' + (Number(suffix.slice(-2), 36) % 200 + 1);
+    const ipHash = hashClientIp(ip, secret);
+    const method = ('test_' + suffix).slice(0, 50);
+
+    t.after(async () => {
+        await pool.query('DELETE FROM api_rate_limits WHERE scope = $1 AND ip_hash = $2', [scope, ipHash]);
+        await pool.query('DELETE FROM partsapi_daily_usage WHERE method = $1', [method]);
+    });
+
+    const firstReplica = createPostgresRateLimit(pool, 3, 60_000, secret, scope);
+    const secondReplica = createPostgresRateLimit(pool, 3, 60_000, secret, scope);
+    async function hit(limiter) {
+        let nextCalled = false;
+        let statusCode = 200;
+        const headers = {};
+        const response = {
+            set(name, value) { headers[name] = value; return this; },
+            status(value) { statusCode = value; return this; },
+            json(body) { this.body = body; return this; }
+        };
+        await limiter({ ip }, response, () => { nextCalled = true; });
+        return { nextCalled, statusCode, headers, body: response.body };
+    }
+
+    const requests = await Promise.all([
+        hit(firstReplica), hit(secondReplica), hit(firstReplica), hit(secondReplica),
+        hit(firstReplica), hit(secondReplica), hit(firstReplica), hit(secondReplica)
+    ]);
+    assert.equal(requests.filter(r => r.nextCalled).length, 3, 'all replicas share one 3-request window');
+    assert.equal(requests.filter(r => r.statusCode === 429).length, 5);
+    assert.ok(requests.filter(r => r.statusCode === 429).every(r => Number(r.headers['Retry-After']) >= 1));
+    const stored = await pool.query('SELECT ip_hash FROM api_rate_limits WHERE scope = $1', [scope]);
+    assert.equal(stored.rowCount, 1);
+    assert.equal(stored.rows[0].ip_hash, ipHash);
+    assert.equal(stored.rows[0].ip_hash.includes(ip), false, 'raw IP is not stored');
+
+    const reservations = await Promise.all(
+        Array.from({ length: 20 }, () => reserveDailyRequest(pool, method, 5))
+    );
+    assert.equal(reservations.filter(Boolean).length, 5, 'concurrent reservations cannot exceed daily cap');
+    const usage = await pool.query(
+        'SELECT request_count FROM partsapi_daily_usage WHERE method = $1 AND usage_date = CURRENT_DATE',
+        [method]
+    );
+    assert.equal(Number(usage.rows[0].request_count), 5);
+
+    // A prior-day counter does not consume today's allowance.
+    await pool.query(
+        'UPDATE partsapi_daily_usage SET usage_date = CURRENT_DATE - 1 WHERE method = $1 AND usage_date = CURRENT_DATE',
+        [method]
+    );
+    assert.equal(await reserveDailyRequest(pool, method, 5), true);
+    const today = await pool.query(
+        'SELECT request_count FROM partsapi_daily_usage WHERE method = $1 AND usage_date = CURRENT_DATE',
+        [method]
+    );
+    assert.equal(Number(today.rows[0].request_count), 1);
+
+    await pool.end();
+});
+
+test('PartsAPI cache hit does not reserve a paid daily request', async () => {
+    const { cachedApi } = require('../bot/partsapi-cache');
+    const calls = [];
+    const pool = {
+        async query(sql) {
+            calls.push(sql);
+            return { rows: [{ response: { cached: true } }], rowCount: 1 };
+        }
+    };
+    const result = await cachedApi(pool, 'toModels', { brandId: 7 });
+    assert.deepEqual(result, { data: { cached: true }, fromCache: true });
+    assert.equal(calls.length, 1, 'only the cache SELECT runs; no budget reservation is made');
+});
