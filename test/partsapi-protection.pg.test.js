@@ -21,9 +21,10 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
     const globalScope = ('test-api-global-' + suffix).slice(0, 64);
     const catalogScope = 'api-' + crypto.createHash('sha256').update('GET::/api/catalog').digest('hex').slice(0, 48);
     const profileScope = 'api-' + crypto.createHash('sha256').update('GET::/api/profile').digest('hex').slice(0, 48);
+    const orderScope = 'api-' + crypto.createHash('sha256').update('PUT::/api/orders/:id/status').digest('hex').slice(0, 48);
 
     t.after(async () => {
-        await pool.query('DELETE FROM api_rate_limits WHERE (scope = $1 OR scope = $2 OR scope = $3 OR scope = $4) AND ip_hash = $5', [scope, globalScope, catalogScope, profileScope, ipHash]);
+        await pool.query('DELETE FROM api_rate_limits WHERE (scope = $1 OR scope = $2 OR scope = $3 OR scope = $4 OR scope = $5) AND ip_hash = $6', [scope, globalScope, catalogScope, profileScope, orderScope, ipHash]);
         await pool.query('DELETE FROM partsapi_daily_usage WHERE method = $1', [method]);
         await pool.query('DELETE FROM api_request_log WHERE method = $1', [method]);
         await pool.end();
@@ -76,6 +77,18 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
     assert.equal(catalogRequests.filter(r => r.statusCode === 429).length, 2);
     assert.equal((await routeHit(profileA, '/api/profile')).nextCalled, true,
         'different route patterns keep independent policy buckets');
+
+    const orderA = apiFactoryA(1, 60_000);
+    const orderB = apiFactoryB(1, 60_000);
+    const orderFirst = await hit(orderA, {
+        method: 'PUT', baseUrl: '', route: { path: '/api/orders/:id/status' }, path: '/api/orders/1001/status'
+    });
+    const orderSecond = await hit(orderB, {
+        method: 'PUT', baseUrl: '', route: { path: '/api/orders/:id/status' }, path: '/api/orders/2002/status'
+    });
+    assert.equal(orderFirst.nextCalled, true);
+    assert.equal(orderSecond.statusCode, 429,
+        'concrete resource IDs do not create a fresh rate-limit bucket');
 
     // A broad global API ceiling is also shared across instances and covers routes without local limits.
     const globalA = createPostgresRateLimit(pool, 3, 60_000, secret, globalScope);
