@@ -896,4 +896,4 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - `admin_audit.ip` и `admin_sessions.ip` для новых записей содержат purpose-scoped HMAC-SHA-256, не исходный IP. `admin_sessions.user_agent` для новых сессий не заполняется.
 - `GET /api/admin/audit` возвращает только 12 первых символов HMAC; исторические значения не в формате 64-hex маскируются как `legacy`.
 - Исторические открытые IP в БД не переписываются этой задачей; остаются в пределах действующего retention (sessions cleanup; admin_audit 365 days).
-- Regression tests проверяют sensitive GET audit event, HMAC IP, отсутствие raw IP/User-Agent и маскирование API output. Требуется CI и review перед merge.
+- Regression tests проверяют sensitive GET audit event, HMAC IP, отсутствие raw IP/User-Agent и маскирование API output. PR #323 merged (`77def6cc4aa832f012f5118446ab6c93ed53e8a1`); PR CI run `46367872852` SUCCESS; main CI run `46368081173` SUCCESS; Railway deployment `ecd72b3d-84b8-4dad-948c-609d5000c2cd` SUCCESS; runtime logs подтвердили `БОТ ГОТОВ`; GitHub Pages run `46368242852` SUCCESS. Требуется ручной production smoke test журнала под администратором.
