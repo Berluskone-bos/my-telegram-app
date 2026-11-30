@@ -256,6 +256,29 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
             { productId: 123, name: 'Тестовое масло', volume: '4 л', price: 1250, qty: 2 }
         ])]);
     testOrderId = orderInsert.rows[0].id;
+
+    // Inconsistent legacy row: is_active=true but archived_at is set. The DB guard must fail closed,
+    // and the single-order assignment API must translate that domain result into HTTP 409, not 500.
+    const archivedCourierInsert = await pool.query(
+        `INSERT INTO couriers (name, phone, telegram_id, telegram_user, vehicle_type, is_active, archived_at)
+         VALUES ($1, $2, $3, $4, 'легковая', true, NOW()) RETURNING id`,
+        ['RBAC archived courier ' + tag, '7' + tag.slice(-10), 910000000 + Number(tag.slice(-6)), 'rbac_archived_' + tag.slice(-6)]);
+    testArchivedCourierId = archivedCourierInsert.rows[0].id;
+    const archivedOrderInsert = await pool.query(
+        `INSERT INTO orders (order_number, user_name, status, delivery_type, total, payment, items, address)
+         VALUES ($1, 'RBAC archived courier test', 'READY_FOR_SHIPMENT', 'delivery', 1000, 'cash', $2::jsonb, 'Тестовый адрес') RETURNING id`,
+        ['RBAC-ARCHIVE-' + tag.slice(-8), JSON.stringify([{ name: 'Тестовый товар', qty: 1, price: 1000 }])]);
+    testArchivedCourierOrderId = archivedOrderInsert.rows[0].id;
+    const archivedAssign = await request('/api/orders/' + testArchivedCourierOrderId + '/assign', roleCookies.admin, {
+        method: 'POST', body: { courier_id: testArchivedCourierId }
+    });
+    assert.equal(archivedAssign.status, 409,
+        'single-order assignment returns conflict for archived courier even when is_active is inconsistent');
+    assert.equal((await pool.query('SELECT status FROM orders WHERE id = $1', [testArchivedCourierOrderId])).rows[0].status,
+        'READY_FOR_SHIPMENT', 'rejected archived-courier assignment leaves the order unchanged');
+    assert.equal(Number((await pool.query('SELECT COUNT(*)::int AS count FROM delivery_routes WHERE courier_id = $1', [testArchivedCourierId])).rows[0].count),
+        0, 'no route is created for an archived courier');
+
     await pool.query(
         `INSERT INTO route_stops (route_id, order_id, order_number, stop_number, address, status)
          VALUES ($1, $2, $3, 1, 'Тестовый адрес', 'pending')`, [testRouteId, String(testOrderId), 'RBAC-TEST-' + tag.slice(-8)]);
