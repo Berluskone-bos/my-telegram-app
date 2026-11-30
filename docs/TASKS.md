@@ -1645,7 +1645,7 @@
 - [x] API-056: проверить strict IDs, готовность заказа, duplicate active stop prevention, row locks и active/non-archived courier predicate в final DB transaction; существующий test подтверждает, что из двух конкурентных назначений проходит одно.
 - [x] API-057/058: проверить admin-only upload, 5 MiB limit, JPEG/PNG/WebP content signatures, random UUID key, allowlisted product namespace и presigned GET максимум на 600 секунд.
 - [x] Прямые SQL review: `oil-routes.js`, `oil-catalog.js`, текущий VIN path в `partsapi-cache.js`, `route-sheet.js`, `cancel-flow.js`; подтверждены parameter binding и/или server-side permission/owner scope.
-- [ ] Добавить HTTP integration tests для product-image upload (unauthenticated/insufficient role), unknown key, redirect и cache headers.
+- [x] PR #334 merged (`fef355a5f059d9566386dc526db2bcfd8495a5d1`): PostgreSQL-backed HTTP integration tests cover anonymous/insufficient-role upload denial, content-signature/MIME rejection, 5 MiB limit, successful server-side S3 PUT, public UUID-key redirect/cache policy, provider failure and missing configuration. S3 is mocked; no production upload.
 - [ ] Проверить фактическое содержимое production bucket: namespace `products/` должен содержать только публичные изображения каталога.
 - [ ] Добавить отдельный test для inconsistent courier row (`is_active=true`, `archived_at IS NOT NULL`) на одиночном `/api/orders/:id/assign`; DB guard уже fail-closed, но endpoint сейчас может ответить 500 вместо 409.
 - [x] Сопоставить дополнительные прямые SQL-модули: `admin-dashboard.js`, `partsapi-protection.js`, `telegram-state-store.js`, `telegram-update-inbox.js`, `route-sheet.js`, `cancel-flow.js`; их owner/role boundaries описаны в API_DB_SECURITY_INVENTORY.md.
