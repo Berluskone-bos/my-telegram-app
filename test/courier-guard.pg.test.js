@@ -218,6 +218,9 @@ test('курьерский бот: кнопки отменённого зака�
         'отключённому курьеру не показывается экран со сводкой');
 
     assert.equal((await db.getRouteById(foreignRoute.id)).status, 'assigned', 'чужой маршрут не изменён');
+    const foreignStopAfterCallbacks = (await pool.query('SELECT status, stage FROM route_stops WHERE id = $1', [foreignStopId])).rows[0];
+    assert.equal(foreignStopAfterCallbacks.status, 'pending', 'ни один mutating callback не меняет чужую остановку');
+    assert.equal(foreignStopAfterCallbacks.stage, null, 'чужой callback не меняет этап доставки');
     assert.equal((await pool.query('SELECT status FROM orders WHERE id = $1', [foreignOrder.id])).rows[0].status, 'READY_FOR_SHIPMENT');
     // Callback ID должен быть строго десятичным: parseInt("123junk") не должен
     // превращать подменённую строку в действующий ID существующего маршрута/остановки.
