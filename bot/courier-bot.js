@@ -1938,7 +1938,7 @@ function registerCourierRoutes(app) {
             const out = await routeSvc.buildRoute({ orderIds: [orderId], courier, notifyAdmin: (t, options = {}) => notifyAdmin(t, null, options.dedupKey, options.db, true) });
             return res.json({ success: true, route: filterRouteForRole(out.route, req.admin && req.admin.role), plan: out.plan, sequence: out.sequence });
         } catch (e) {
-            const status = { BAD_REQUEST: 400, NOT_FOUND: 404, CONFLICT: 409 }[e.code];
+            const status = { BAD_REQUEST: 400, NOT_FOUND: 404, CONFLICT: 409, COURIER_INACTIVE: 409 }[e.code];
             if (status) return res.status(status).json({ error: e.message });
             console.error('[API /orders/assign]', errorCode(e));
             return res.status(500).json({ error: 'Internal error' });
