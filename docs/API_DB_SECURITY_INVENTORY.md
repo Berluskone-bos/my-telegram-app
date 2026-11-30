@@ -863,7 +863,7 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - Дедупликация повторных заказов `recentOrders` в памяти процесса не входит в эту задачу и остаётся отдельным reliability follow-up.
 
 
-## 25. Distributed single-flight для PartsAPI cache misses (PR in progress)
+## 25. Distributed single-flight для PartsAPI cache misses (PR #319 — merged and deployed)
 
 ### Реализация
 
@@ -879,4 +879,4 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - PostgreSQL-тест создаёт два независимых Pool и два независимых экземпляра модуля cache, моделируя разные процессы.
 - Проверяется: два одновременных miss дают один вызов PartsAPI; waiter получает результат из кэша; при ошибке лидера waiter не создаёт ещё одну серию платных retries; истёкший lease после падения владельца можно перехватить.
 - Суточный бюджет продолжает резервироваться атомарно на каждую фактическую попытку; single-flight не ослабляет `PARTSAPI_DAILY_LIMIT`.
-- CI и production deployment для PR пока не подтверждены.
+- CI run `46361913634` SUCCESS; PR #319 merged (`faf7f61ccef828cb8d7ee7258c339ae87ee116d9`); Railway deployment `77a8bdb1-60cf-4f70-b544-dcff146b394a` SUCCESS. Runtime logs подтвердили инициализацию БД и статус «БОТ ГОТОВ».
