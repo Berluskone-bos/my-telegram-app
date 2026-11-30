@@ -54,7 +54,7 @@ function createPostgresRateLimit(pool, max, windowMs, secret = process.env.BOT_T
         } catch (error) {
             // Fail closed: if the shared limiter is unavailable, do not bypass the protection.
             console.error('[SECURITY] PostgreSQL rate limiter unavailable:', String(error.message).slice(0, 180));
-            return res.status(503).json({ success: false, error: 'Service temporarily unavailable' });
+            return res.status(503).json({ success: false, error: 'Service temporarily unavailable', retry: true });
         }
     };
 }
