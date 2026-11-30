@@ -817,8 +817,7 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 
 ### Confirmed behavior
 
-- Public routes: `GET /api/oil/by-vin`, `/makes`, `/models`, `/cars`, and `/by-car`; each is protected by the shared in-process `rateLimit(30, 60_000)` middleware.
-- The limiter is keyed by `req.ip`, has a bounded in-memory map, and is not shared between processes/replicas or preserved across restarts.
+- Public routes: `GET /api/oil/by-vin`, `/makes`, `/models`, `/cars`, and `/by-car`; these use a PostgreSQL fixed-window limiter (30/60s/IP, shared across replicas). The broader API limiter and route-level policy migration are documented in section 24.
 - PartsAPI calls are cached in PostgreSQL. `VINdecode` responses have a configured cache TTL of 365 days; cache hits avoid another paid external request.
 - The VIN is necessarily sent to PartsAPI in the HTTPS query string. The provider's own retention/logging policy and its jurisdiction are not established by this code review.
 - Before this change, the raw VIN was also embedded in the local `api_cache.cache_key`, unnecessarily exposing it to database readers, backups, and diagnostics.
