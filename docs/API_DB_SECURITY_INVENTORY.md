@@ -1089,3 +1089,32 @@ CRM использует текущие server-side auth/session и DB adapter c
 - PR #343 merged as `162128bbfa515d5c80c000742d594396cc90bccf`; final required CI run `46483514445` SUCCESS, 285 passed / 0 failed. An earlier run exposed a duplicate fixture `update_id`; the test fixture was corrected to a unique update ID before merge.
 - Railway production deployment `3bdbecec-85e6-4b1a-b1c8-e2cc85bbb4d8` SUCCESS for `gulf-bot`; service online 1/1, PostgreSQL online 1/1, no warnings/criticals/recent failures, `pendingWork` empty, runtime logs contain `БОТ ГОТОВ`.
 - Status: **MERGED + CI_GREEN + DEPLOYED + RUNTIME_READY**. The separate admin-bot `ADMIN_USER_IDS` policy is unchanged; this patch only tightens the main bot's `ADMIN_CHAT_ID` private-chat contract.
+## 38. 30.11.2026 — DB adapter owner-boundary review
+
+### Courier route mutation contract
+
+- PR #345 merged (`ec17cd78f7639f7e7c484e7335bc3ed455a84e5a`): `acceptRouteStop` and `startRouteIfAllAccepted` now require a positive `expectedCourierId`; `setStopStage`, `failDeliveryStop` and `completeDeliveryStop` require both positive `expectedCourierId` and `expectedRouteId`.
+- These methods now always verify route ownership and that the courier is active and not archived inside the database transaction. Omitting owner context fails closed. Production `bot/courier-bot.js` callsites were checked: accept (line 896), start (802), stage changes (944/996), completion (1041), failure (1198) all pass authenticated courier ID; stop mutations also pass the callback's route ID.
+- The prior optional parameters were a defense-in-depth gap, not a confirmed exploitable BOLA: all inspected production Telegram handlers already supplied the expected identity. PR #345 removes the unsafe default for future callers.
+- Integration coverage updated across `test/complete-delivery-concurrency.pg.test.js`, `test/cancel-flow.pg.test.js`, `test/courier-guard.pg.test.js`, `test/delivery-failed.pg.test.js`, `test/helpers/deliver-order.js`, `test/orders-stock.pg.test.js`, `test/route-lock-order.pg.test.js`, `test/route-service.pg.test.js`, `test/route-transfer.pg.test.js` (existing owner-bound cases), and `test/widgets.pg.test.js`. New negative assertions confirm all five mutators reject missing owner context without changing route-stop state.
+- PR CI run `46488091878` SUCCESS: 285 passed / 0 failed. Railway `gulf-bot` deployment `f3620b69-6a45-4cee-9112-f438e05eed30` SUCCESS on main commit `ec17cd78f7639f7e7c484e7335bc3ed455a84e5a`; service online 1/1, PostgreSQL online 1/1, no warnings/criticals/recent failures, pendingWork empty, runtime logs show DB initialized, both webhooks set and `БОТ ГОТОВ`.
+
+### DB adapter / caller map — reviewed subset
+
+- Customer-scoped reads and mutations (`getOrdersByUser`, customer profile, loyalty/bonus and referral flows) are called from authenticated Mini App / Telegram paths. Caller identity is derived from validated Telegram `initData` or webhook sender; client-supplied user IDs are not treated as authority. Relevant regression suites include order API/history, loyalty and referral tests.
+- Courier self-service paths are in `bot/courier-bot.js`; current courier resolution uses active/non-archived checks. Route reads for a courier use `getRouteByIdForCourier` / `getRoutesByDateAndCourier`, which scope by assigned courier and active status and omit transferred stops. `route-sheet.loadSheet` independently requires `expectedCourierId`, joins the active courier and excludes transferred stops.
+- Admin-wide reads such as `getOrders`, `getOrderById`, `getRoutes` and `getRouteById` are intentionally broad adapter methods, not authorization boundaries. Their exposed API routes are guarded by `verifyAdmin` plus permission middleware; order list/detail fields are then allowlisted by `admin-order-visibility.js` for operator/warehouse. Sales/customer analytics use separate `sales.view` / `customers.view` gates. Preserve the approved operator/warehouse financial field policy.
+- Product/stock adapter operations are reached through admin API routes with `products.view`, `inventory.view`, `inventory.manage` or `settings.manage` as appropriate; role matrix coverage was expanded in PR #340, but the complete route matrix remains open.
+
+### Direct SQL outside DB adapter — reviewed high-risk callsites
+
+- `bot/tracker.js`: widget rating requires Telegram `from.id` to match private `chat.id`, resolves the widget by its Telegram message binding, verifies `orders.user_id` matches the sender and order is delivered/completed, then persists through `rateCourierForOrder`; duplicate rating is guarded by `route_stops.client_rating`.
+- `bot/route-sheet.js`: direct SQL is route/courier scoped, requires active/non-archived courier and excludes `transferred` stops.
+- `bot/widget-store.js`: generic persistence helpers are not authorization boundaries; security is supplied by the tracker / route-sheet callers before using them.
+- `bot/telegram-state-store.js`: conversation state reads/writes/deletes are scoped by `(bot_name, chat_id, user_id, state_key)`; caller identity comes from Telegram update context.
+- `bot/telegram-update-inbox.js`: durable update dedupe and lease operations are scoped by `(bot_name, update_id, lease_token)`; lease token is required for renew/complete/fail.
+- `bot/outbox.js`: internal producers persist notifications; retry is exposed only through admin `verifyAdmin` + `settings.manage` and retries the stored failed row without caller-supplied recipient/payload. Producer recipient binding review is in section 35.
+- `bot/admin-auth.js`: direct SQL implements session verification, staff RBAC, session revocation and audit; staff mutations require `staff.manage` and protect the final active admin.
+- `bot/courier-bot.js`: the direct order lookup used by the main admin cancellation callback is reached only after the trusted-admin guard; Telegram identity binding for the main bot was tightened in PR #343.
+
+- Status: **COURIER_MUTATOR_OWNER_BOUNDARY_CLOSED + REVIEWED_SUBSET_ONLY**. This is not completion of the full DB adapter method→caller map, all direct SQL/AST inventory, all API route matrix or the global IDOR/BOLA audit. Dynamic wrappers and every exported adapter method still require a complete caller map.

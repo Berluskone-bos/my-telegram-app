@@ -1430,3 +1430,8 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Main bot order-cancel callback now authorizes only the configured `ADMIN_CHAT_ID` sender when the callback message is in that sender's own private chat (`chat.type=private`, `chat.id=from.id`).
 - PR #343 merged (`162128bbfa515d5c80c000742d594396cc90bccf`), CI passed 285/285, Railway production deployment `3bdbecec-85e6-4b1a-b1c8-e2cc85bbb4d8` SUCCESS; `gulf-bot` and PostgreSQL online, pendingWork empty, runtime logs `БОТ ГОТОВ`.
 - This is defense-in-depth, not a confirmed IDOR finding. Do not treat it as completion of the full IDOR/BOLA audit; remaining DB adapter caller map, API route matrix, outbox producer-specific tests and manual route-transfer smoke test are still open.
+
+## 30.11.2026 — DB adapter route mutation owner binding
+
+- `acceptRouteStop`, `startRouteIfAllAccepted`, `setStopStage`, `failDeliveryStop` and `completeDeliveryStop` now fail closed unless caller supplies authenticated courier ID and, for stop mutations, the expected route ID. PR #345 merged; CI 285/285; Railway deployment `f3620b69-6a45-4cee-9112-f438e05eed30` SUCCESS; `gulf-bot` online, `БОТ ГОТОВ`.
+- This closes a defense-in-depth gap, not a confirmed exploit. Full DB adapter method→caller map, complete API route matrix, outbox producer-specific tests and full IDOR/BOLA audit remain open. CRM implementation remains blocked until the full audit is complete.
