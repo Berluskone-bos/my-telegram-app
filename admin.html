@@ -2281,7 +2281,6 @@ function applyAdminAccess(me) {
             const compareWord = plural(previousOrders, 'заказ', 'заказа', 'заказов');
             const chartLabel = `Динамика заказов ${card.unit}: ` + (k.series || []).slice(0, (Number(k.idx) || 0) + 1).map(p => Number(p.orders) || 0).join(', ');
             const buttons = KPI_CARDS.map(c => `<button type="button" class="kpi-period" data-kpi="${c.key}" aria-pressed="${c.key === card.key ? 'true' : 'false'}">${c.name}</button>`).join('');
-            const previousLabel = card.key === 'today' ? 'вчера к этому часу' : card.key === 'week' ? 'на эту минуту прошлой недели' : card.key === 'month' ? 'к этому дню прошлого месяца' : 'к этому дню прошлого года';
             document.getElementById('kpiGrid').innerHTML = `
                 <section class="kpi-panel" aria-label="Статистика заказов">
                     <div class="kpi-head">
