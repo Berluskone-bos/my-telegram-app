@@ -14,7 +14,7 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
     const secret = 'partsapi-protection-test-secret';
     const suffix = Date.now().toString(36);
     const scope = ('test-oil-' + suffix).slice(0, 64);
-    const ip = '198.51.100.' + (Number(suffix.slice(-2), 36) % 200 + 1);
+    const ip = '198.51.100.' + (parseInt(suffix.slice(-2), 36) % 200 + 1);
     const ipHash = hashClientIp(ip, secret);
     const method = ('test_' + suffix).slice(0, 50);
 
