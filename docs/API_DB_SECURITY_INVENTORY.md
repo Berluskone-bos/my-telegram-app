@@ -371,8 +371,8 @@
 2. Пройти каждый DB adapter method до всех callers и отметить доверенную identity/permission.
 3. Извлечь все прямые SQL statements вне adapter и проверить owner predicate/role gate.
 4. Проверить API-028 self-update workspace и API-029 soft-cancel на горизонтальное/вертикальное повышение прав.
-5. Проверить API-033 outbox retry, API-046 order detail, API-058 product image signed URL.
-6. Проверить API-055/056 статус и назначение заказа, включая конкурирующие запросы.
+5. [x] Статически проверить API-033 outbox retry, API-046 order detail и API-058 product image signed URL (30.11.2026); HTTP integration tests для image endpoints остаются GAP.
+6. [x] Статически проверить API-055/056 статус и назначение заказа, включая существующие транзакционные и конкурентные regression tests (30.11.2026); расширение тестовой матрицы остаётся отдельной задачей.
 7. Построить матрицу ролей для всех admin endpoints и всех mutating operations.
 8. Добавить отрицательные PostgreSQL-тесты: чужой user, чужой courier, чужой route, stop из другого route, чужой product/order, отключённый сотрудник, недостаточная роль, stale callback.
 
@@ -925,3 +925,56 @@ CRM утверждена как единая система B2C/B2B внутри
 Кандидаты permissions описаны в CRM_SPEC.md и не являются действующими grants. Не выводить доступ к клиентам из sales.view, роли operator или доступа к отдельным полям заказа. Утверждённая operator/warehouse policy остаётся без изменений.
 
 CRM использует текущие server-side auth/session и DB adapter conventions. Скрытие UI не считается защитой. Экспорт, массовые операции, вложения и связи между CRM объектами входят в object-level security review.
+
+
+## 31. 30.11.2026 — P0 review: outbox, order detail, assignment и product images
+
+Проверка выполнена по текущему `main` (статический анализ кода + сопоставление существующих тестов). Это не production penetration test и не означает завершение IDOR/BOLA-аудита.
+
+### API-033 — ручной retry notification outbox
+
+- Endpoint `POST /api/admin/outbox/:id/retry` защищён `verifyAdmin + settings.manage`; роли manager/operator/warehouse без этого permission получают 403.
+- ID принимается только как положительное десятичное целое; `retryFailed` выполняет атомарный UPDATE только для строки с `id = $1 AND status = 'failed'`, меняет статус/счётчик/lease/error и не принимает от клиента новый payload, bot или chat_id.
+- `GET /api/admin/system-status` выдаёт технические метаданные failed rows, но не payload уведомления с персональными данными.
+- Подтверждение тестами: `test/system-status.pg.test.js` проверяет 401 без входа, успешный retry администратором, повторный retry (409), неизвестный и некорректный ID; `test/admin-api-rbac.pg.test.js` проверяет отказ трём неадминистративным ролям на реальной failed outbox row и неизменность её статуса.
+- Статус: **STATIC_REVIEWED + TESTED для проверенных сценариев**. Не найдено подтверждённого IDOR/BOLA.
+
+### API-046 — административная карточка заказа
+
+- Endpoint `GET /api/orders/:id` требует `orders.view`, принимает только положительный десятичный ID, ставит `Cache-Control: no-store` и применяет `filterOrderDetails` по роли.
+- Admin/manager имеют полный доступ в пределах действующей RBAC policy; operator получает утверждённые поля заказа, включая total, payment method и цены позиций, но без `user_id`, `user_name`, `payment_status`; warehouse получает только операционные поля и вложенные `items[].name/volume/qty`, без line price и product ID.
+- Подтверждение тестами: `test/admin-api-rbac.pg.test.js` проверяет доступность endpoint по role matrix и реальные ответы operator/warehouse; `test/admin-order-visibility.test.js` проверяет allowlist serializer.
+- Это глобальный административный доступ по permission, а не пользовательский owner-scoped endpoint. Не трактовать отсутствие `user_id` в WHERE как IDOR: объектная граница здесь — серверная роль/permission и полевая allowlist.
+- Статус: **STATIC_REVIEWED + TESTED для матрицы и полей ответа**. Не найдено подтверждённого IDOR/BOLA.
+
+### API-055 / API-056 — смена статуса и назначение заказа
+
+- `requireOrderStatusPermission` выбирает `orders.fulfill` для `READY_FOR_SHIPMENT/READY_FOR_PICKUP`, `orders.process` для остальных допустимых административных статусов; `SHIPPING/DELIVERED/COMPLETED/DELIVERY_FAILED` запрещены административному endpoint и остаются courier-only.
+- `updateOrderStatus` блокирует строку заказа `FOR UPDATE`, проверяет матрицу переходов и тип доставки, а отмену, складские корректировки, маршрутные остановки и уведомления выполняет в одной транзакции.
+- Назначение валидирует order/courier IDs, допускает только готовые к отправке delivery-заказы и использует `createRoute`, который повторно блокирует заказы, проверяет статус, delivery type и отсутствие активных остановок, а затем блокирует курьера с `is_active = true AND archived_at IS NULL`. Это закрывает TOCTOU между предварительной проверкой и записью маршрута.
+- Подтверждение тестами: `test/admin-api-rbac.pg.test.js` проверяет role boundaries для статусов и назначения; `test/route-service.pg.test.js` проверяет, что из двух конкурентных попыток назначить один заказ проходит только одна; `test/route-lock-order.pg.test.js` проверяет параллельные delivery callbacks без deadlock.
+- Небольшой robustness GAP (не IDOR): одиночный endpoint `/api/orders/:id/assign` не переводит код `COURIER_INACTIVE` в 409, тогда как `/api/routes/build` переводит. При противоречивой записи курьера (`is_active=true`, но `archived_at` заполнен) DB guard fail-closed, но одиночный endpoint может вернуть 500. Исправление можно включить в отдельный небольшой hardening PR; обхода проверки курьера не обнаружено.
+- Статус: **STATIC_REVIEWED + TESTED для основных role/transition/concurrency сценариев**. Не найдено подтверждённого IDOR/BOLA.
+
+### API-057 / API-058 — изображения товаров
+
+- Upload `POST /api/products/images` требует `verifyAdmin + settings.manage`, ограничивает размер 5 MiB, принимает только JPEG/PNG/WebP и проверяет сигнатуру содержимого, а не только MIME. Ключ создаётся сервером как случайный UUID в namespace `products/`.
+- Public read endpoint разрешает только ключи формата `products/<random-id>.(jpg|png|webp)`, выдаёт HTTPS presigned GET URL максимум на 600 секунд и ставит `Cache-Control: private, max-age=300`. В коде нет произвольного path/key input за пределами allowlist.
+- Публичность чтения соответствует назначению: это изображения каталога, не документы клиентов/сотрудников. Вывод действует при условии, что в bucket namespace `products/` хранятся только публичные изображения товаров.
+- `test/product-image-storage.test.js` покрывает сигнатуры форматов, пустой/слишком большой файл, небезопасный ключ, отсутствие конфигурации и HTTPS presign. HTTP-level tests на отказ неавторизованной загрузке, неизвестный key и redirect/cache headers пока не найдены.
+- Статус: **STATIC_REVIEWED**; отдельный HTTP integration test и проверка состава bucket namespace остаются GAP. Подтверждённого IDOR/BOLA не найдено.
+
+### Прямые SQL callsites, проверенные в этом проходе
+
+- `bot/oil-routes.js`: approvals читаются через JOIN с родительским product; замена approvals требует `settings.manage`, блокирует product `FOR UPDATE` и выполняет DELETE/INSERT в одной транзакции. Все значения параметризованы.
+- `bot/oil-catalog.js` и текущий путь `bot/partsapi-cache.js`: публичные vehicle/oil reference datasets и cache; значения передаются bind-параметрами. VIN cache key в текущем VIN route использует HMAC. Legacy helper `decodeVin` пишет VIN в `vin_lookup`, но текущий `oil-catalog.vinSearch` его не вызывает; не считать legacy helper активным runtime path без нового callsite.
+- `bot/route-sheet.js`: запрос `loadSheet` связывает `route_id`, ожидаемый `courier_id` и активного/неархивного курьера в одном SELECT. `queueRouteSheetEdit` не строит карточку при отсутствии этой scoped выборки.
+- `bot/cancel-flow.js`: SQL получает остановки по order_number из server-side order и выполняется внутри транзакции отмены; courier callback вызывает `checkStopActive` только после route ownership gate. Сам `checkStopActive(stopId)` остаётся unscoped helper и не должен вызываться из нового внешнего caller без предварительной проверки владельца.
+- `bot/workspace-calendar.js` и `bot/admin-auth.js`: прямые SQL callsites сопоставлены с ранее проверенными permission/owner predicates; self-update календаря содержит одновременно `id`, `kind='task'` и `assigned_to=req.admin.userId`; staff/session mutations доступны только `staff.manage` и имеют transaction/last-admin/session-revocation guards.
+
+### Что остаётся открытым
+
+- Полный автоматизированный AST/grep scan всех runtime SQL callsites ещё не выполнен; текущая выборка по основным runtime модулям не заменяет AST-инвентаризацию.
+- Полная трассировка всех методов DB adapter до каждого caller и точных test assertions остаётся P0.
+- Нужны HTTP-level tests для product-image routes и дополнительные negative tests на cross-route stop IDs, stale callbacks, inconsistent archived courier edge и outbox producer/retry integrity.
+- CRM остаётся **BLOCKED** до закрытия оставшихся P0 и отдельного подтверждения владельцем.
