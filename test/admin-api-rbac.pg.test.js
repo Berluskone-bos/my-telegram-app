@@ -419,6 +419,14 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
 
     const mutationCases = [
         {
+            name: 'legacy direct route creation is disabled', path: '/api/routes', method: 'POST', body: {},
+            allowed: ['admin', 'operator'], allowedStatuses: [410]
+        },
+        {
+            name: 'legacy route reassignment is disabled', path: '/api/routes/' + testRouteId + '/assign', method: 'POST', body: { courier_id: testCourierId },
+            allowed: ['admin', 'operator'], allowedStatuses: [410]
+        },
+        {
             name: 'route build', path: '/api/routes/build', method: 'POST', body: {},
             allowed: ['admin', 'operator'], allowedStatuses: [400]
         },
