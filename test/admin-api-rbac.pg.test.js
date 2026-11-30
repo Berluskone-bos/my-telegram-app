@@ -172,8 +172,8 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
     assert.equal((await pool.query('SELECT status FROM delivery_routes WHERE id = $1', [testRouteId])).rows[0].status, 'assigned',
         'rejected transfer requests do not mutate the route');
     const orderInsert = await pool.query(
-        `INSERT INTO orders (order_number, user_name, status, delivery_type, items)
-         VALUES ($1, 'RBAC test', 'SHIPPING', 'delivery', $2::jsonb) RETURNING id`,
+        `INSERT INTO orders (order_number, user_name, status, delivery_type, total, payment, items)
+         VALUES ($1, 'RBAC test', 'SHIPPING', 'delivery', 2500, 'cash', $2::jsonb) RETURNING id`,
         ['RBAC-TEST-' + tag.slice(-8), JSON.stringify([
             { productId: 123, name: 'Тестовое масло', volume: '4 л', price: 1250, qty: 2 }
         ])]);
@@ -292,7 +292,13 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
     const operatorOrderResponse = await request('/api/orders/' + testOrderId, roleCookies.operator);
     const operatorOrderBody = await operatorOrderResponse.json();
     assert.equal(operatorOrderBody.items[0].price, 1250,
-        'operator HTTP detail response retains line price under existing policy');
+        'operator HTTP detail response retains line price under approved policy');
+    assert.equal(Number(operatorOrderBody.total), 2500,
+        'operator HTTP detail response retains the order total without sales.view');
+    assert.equal(operatorOrderBody.payment, 'cash',
+        'operator HTTP detail response retains payment method without sales.view');
+    assert.equal(Object.hasOwn(operatorOrderBody, 'payment_status'), false,
+        'operator still does not receive payment processing status');
 
     const mutationCases = [
         {
