@@ -90,9 +90,9 @@ test('параллельные callback «Доставлен» фиксирую�
         const stopId = route.stops[0].id;
         stopIds.push(stopId);
         if (prepare) {
-            const accepted = await db.acceptRouteStop(route.id, stopId);
+            const accepted = await db.acceptRouteStop(route.id, stopId, { expectedCourierId: courier.id });
             assert.equal(accepted.status, 'accepted');
-            assert.equal((await db.startRouteIfAllAccepted(route.id)).status, 'started');
+            assert.equal((await db.startRouteIfAllAccepted(route.id, { expectedCourierId: courier.id })).status, 'started');
         }
         return { order, route, stopId };
     };
@@ -109,6 +109,13 @@ test('параллельные callback «Доставлен» фиксирую�
     });
 
     const ownership = await makeShipment('ownership', false);
+    // Every courier-facing DB mutation must fail closed when owner context is omitted.
+    assert.equal((await db.acceptRouteStop(ownership.route.id, ownership.stopId)).status, 'not_assigned');
+    assert.equal((await db.startRouteIfAllAccepted(ownership.route.id)).status, 'not_assigned');
+    assert.equal(await db.setStopStage(ownership.stopId, 'enroute'), null);
+    assert.equal((await db.failDeliveryStop(ownership.stopId, 'missing owner')).status, 'not_assigned');
+    assert.equal((await db.completeDeliveryStop(ownership.stopId)).status, 'not_assigned');
+    assert.equal((await pool.query('SELECT status, stage FROM route_stops WHERE id = $1', [ownership.stopId])).rows[0].status, 'pending');
     assert.equal((await db.acceptRouteStop(ownership.route.id, ownership.stopId, { expectedCourierId: null })).status, 'not_assigned');
     assert.equal((await db.acceptRouteStop(ownership.route.id, ownership.stopId, { expectedCourierId: courier.id + 999999 })).status, 'not_assigned');
     assert.equal((await pool.query('SELECT status FROM route_stops WHERE id = $1', [ownership.stopId])).rows[0].status, 'pending');
@@ -169,8 +176,8 @@ test('параллельные callback «Доставлен» фиксирую�
     assert.equal((await db.completeDeliveryStop(first.stopId, { expectedCourierId: courier.id, expectedRouteId: first.route.id })).status, 'courier_inactive');
     await pool.query('UPDATE couriers SET is_active = TRUE WHERE id = $1', [courier.id]);
     const results = await Promise.all([
-        db.completeDeliveryStop(first.stopId),
-        db.completeDeliveryStop(first.stopId)
+        db.completeDeliveryStop(first.stopId, { expectedCourierId: courier.id, expectedRouteId: first.route.id }),
+        db.completeDeliveryStop(first.stopId, { expectedCourierId: courier.id, expectedRouteId: first.route.id })
     ]);
     assert.deepEqual(results.map(x => x.status).sort(), ['already', 'completed']);
     const stored = (await pool.query(
@@ -190,6 +197,7 @@ test('параллельные callback «Доставлен» фиксирую�
     const { enqueue } = require('../bot/outbox');
     const adminRollbackKey = 'complete-admin-rollback:' + transactional.stopId;
     await assert.rejects(db.completeDeliveryStop(transactional.stopId, {
+        expectedCourierId: courier.id, expectedRouteId: transactional.route.id,
         afterComplete: async ({ client }) => {
             await enqueue(client, { bot: 'admin', dedupKey: adminRollbackKey, payload: { chat_id: '1', text: 'Доставлено' } });
             throw new Error('simulate admin notification enqueue failure');
@@ -206,6 +214,7 @@ test('параллельные callback «Доставлен» фиксирую�
 
     const adminKey = 'complete-admin-ok:' + transactional.stopId;
     assert.equal((await db.completeDeliveryStop(transactional.stopId, {
+        expectedCourierId: courier.id, expectedRouteId: transactional.route.id,
         afterComplete: async ({ client }) => {
             await enqueue(client, { bot: 'admin', dedupKey: adminKey, payload: { chat_id: '1', text: 'Доставлено' } });
         }
@@ -228,8 +237,8 @@ test('параллельные callback «Доставлен» фиксирую�
     assert.equal((await db.failDeliveryStop(second.stopId, 'Курьер отключён', { expectedCourierId: courier.id, expectedRouteId: second.route.id })).status, 'courier_inactive');
     await pool.query('UPDATE couriers SET is_active = TRUE WHERE id = $1', [courier.id]);
     const race = await Promise.all([
-        db.completeDeliveryStop(second.stopId),
-        db.failDeliveryStop(second.stopId, 'Тестовая причина')
+        db.completeDeliveryStop(second.stopId, { expectedCourierId: courier.id, expectedRouteId: second.route.id }),
+        db.failDeliveryStop(second.stopId, 'Тестовая причина', { expectedCourierId: courier.id, expectedRouteId: second.route.id })
     ]);
     const final = (await pool.query(
         `SELECT rs.status AS stop_status, o.status AS order_status

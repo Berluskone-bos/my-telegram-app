@@ -746,26 +746,25 @@ class DBAdapter {
     }
 
     // Индивидуальное принятие остановки курьером. Маршрут остаётся assigned.
-    async acceptRouteStop(routeId, stopId, { afterAccept = null, expectedCourierId = undefined } = {}) {
-        const rid = Number(routeId), sid = Number(stopId);
+    async acceptRouteStop(routeId, stopId, { afterAccept = null, expectedCourierId } = {}) {
+        const rid = Number(routeId), sid = Number(stopId), cid = Number(expectedCourierId);
         if (!Number.isSafeInteger(rid) || rid <= 0 || !Number.isSafeInteger(sid) || sid <= 0) return { status: 'not_found' };
+        if (!Number.isSafeInteger(cid) || cid <= 0) return { status: 'not_assigned' };
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
             const route = await client.query('SELECT id, status, courier_id, handoff_required, handoff_confirmed_at FROM delivery_routes WHERE id = $1 FOR UPDATE', [rid]);
             if (!route.rowCount) { await client.query('ROLLBACK'); return { status: 'not_found' }; }
-            if (expectedCourierId !== undefined) {
-                if (expectedCourierId === null || String(route.rows[0].courier_id) !== String(expectedCourierId)) {
-                    await client.query('ROLLBACK');
-                    return { status: 'not_assigned' };
-                }
-                const activeCourier = await client.query(
-                    'SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE',
-                    [expectedCourierId]);
-                if (!activeCourier.rowCount) {
-                    await client.query('ROLLBACK');
-                    return { status: 'courier_inactive' };
-                }
+            if (String(route.rows[0].courier_id) !== String(cid)) {
+                await client.query('ROLLBACK');
+                return { status: 'not_assigned' };
+            }
+            const activeCourier = await client.query(
+                'SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE',
+                [cid]);
+            if (!activeCourier.rowCount) {
+                await client.query('ROLLBACK');
+                return { status: 'courier_inactive' };
             }
             if (route.rows[0].status !== 'assigned') { await client.query('ROLLBACK'); return { status: 'route_started' }; }
             if (route.rows[0].handoff_required && !route.rows[0].handoff_confirmed_at) { await client.query('ROLLBACK'); return { status: 'handoff_required' }; }
@@ -791,9 +790,10 @@ class DBAdapter {
 
     // Общий старт разрешён только когда каждая неотменённая остановка принята.
     // Блокировка маршрута сериализует одновременные нажатия и отмены/принятия.
-    async startRouteIfAllAccepted(routeId, { afterStart = null, expectedCourierId = undefined } = {}) {
-        const id = Number(routeId);
+    async startRouteIfAllAccepted(routeId, { afterStart = null, expectedCourierId } = {}) {
+        const id = Number(routeId), cid = Number(expectedCourierId);
         if (!Number.isSafeInteger(id) || id <= 0) return { status: 'not_found' };
+        if (!Number.isSafeInteger(cid) || cid <= 0) return { status: 'not_assigned' };
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -806,18 +806,16 @@ class DBAdapter {
             }
             const route = await client.query('SELECT * FROM delivery_routes WHERE id = $1 FOR UPDATE', [id]);
             if (!route.rowCount) { await client.query('ROLLBACK'); return { status: 'not_found' }; }
-            if (expectedCourierId !== undefined) {
-                if (expectedCourierId === null || String(route.rows[0].courier_id) !== String(expectedCourierId)) {
-                    await client.query('ROLLBACK');
-                    return { status: 'not_assigned' };
-                }
-                const activeCourier = await client.query(
-                    'SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE',
-                    [expectedCourierId]);
-                if (!activeCourier.rowCount) {
-                    await client.query('ROLLBACK');
-                    return { status: 'courier_inactive' };
-                }
+            if (String(route.rows[0].courier_id) !== String(cid)) {
+                await client.query('ROLLBACK');
+                return { status: 'not_assigned' };
+            }
+            const activeCourier = await client.query(
+                'SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE',
+                [cid]);
+            if (!activeCourier.rowCount) {
+                await client.query('ROLLBACK');
+                return { status: 'courier_inactive' };
             }
             if (route.rows[0].handoff_required && !route.rows[0].handoff_confirmed_at) { await client.query('ROLLBACK'); return { status: 'handoff_required' }; }
             if (route.rows[0].status === 'in_progress') { await client.query('COMMIT'); return { status: 'already' }; }
@@ -878,7 +876,11 @@ class DBAdapter {
     // и UPDATE выполняются в одной транзакции, поэтому параллельные callback не обходят guard.
     async setStopStage(stopId, stage, options = {}) {
         const id = Number(stopId);
+        const expectedCourierId = Number(options.expectedCourierId);
+        const expectedRouteId = Number(options.expectedRouteId);
         if (!Number.isSafeInteger(id) || id <= 0 || !['enroute', 'arrived'].includes(stage)) return null;
+        if (!Number.isSafeInteger(expectedCourierId) || expectedCourierId <= 0 ||
+            !Number.isSafeInteger(expectedRouteId) || expectedRouteId <= 0) return null;
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -889,26 +891,21 @@ class DBAdapter {
                 return null;
             }
             const routeId = candidate.rows[0].route_id;
-            const expectedRouteId = options.expectedRouteId === undefined ? undefined : Number(options.expectedRouteId);
-            if ((options.expectedCourierId !== undefined && options.expectedRouteId === undefined) ||
-                (options.expectedRouteId !== undefined &&
-                    (!Number.isSafeInteger(expectedRouteId) || expectedRouteId <= 0 || expectedRouteId !== Number(routeId)))) {
+            if (expectedRouteId !== Number(routeId)) {
                 await client.query('ROLLBACK');
                 return null;
             }
             const routeRes = await client.query(
                 'SELECT id, courier_id FROM delivery_routes WHERE id = $1 FOR UPDATE', [routeId]);
             if (!routeRes.rowCount) { await client.query('ROLLBACK'); return null; }
-            if (options.expectedCourierId !== undefined) {
-                if (options.expectedCourierId === null || String(routeRes.rows[0].courier_id) !== String(options.expectedCourierId)) {
-                    await client.query('ROLLBACK');
-                    return null;
-                }
-                const activeCourier = await client.query(
-                    'SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE',
-                    [options.expectedCourierId]);
-                if (!activeCourier.rowCount) { await client.query('ROLLBACK'); return null; }
+            if (String(routeRes.rows[0].courier_id) !== String(expectedCourierId)) {
+                await client.query('ROLLBACK');
+                return null;
             }
+            const activeCourier = await client.query(
+                'SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE',
+                [expectedCourierId]);
+            if (!activeCourier.rowCount) { await client.query('ROLLBACK'); return null; }
             const targetRes = await client.query(
                 'SELECT * FROM route_stops WHERE id = $1 AND route_id = $2 FOR UPDATE', [id, routeId]);
             if (!targetRes.rowCount || targetRes.rows[0].status !== 'in_progress') {
@@ -956,9 +953,11 @@ class DBAdapter {
     // Неудачная попытка доставки — отдельный терминальный результат остановки,
     // но не отмена заказа и не завершение всего маршрута. Заказ получает статус DELIVERY_FAILED
     // («Не доставлен»): он виден в админке отдельной колонкой, оператор решает — повторная отправка или отмена.
-    async failDeliveryStop(stopId, reason, { afterFailure = null, expectedCourierId = undefined, expectedRouteId = undefined } = {}) {
-        const id = Number(stopId);
+    async failDeliveryStop(stopId, reason, { afterFailure = null, expectedCourierId, expectedRouteId } = {}) {
+        const id = Number(stopId), courierId = Number(expectedCourierId), routeId = Number(expectedRouteId);
         if (!Number.isSafeInteger(id) || id <= 0) return { status: 'not_found' };
+        if (!Number.isSafeInteger(courierId) || courierId <= 0 ||
+            !Number.isSafeInteger(routeId) || routeId <= 0) return { status: 'not_assigned' };
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -969,10 +968,7 @@ class DBAdapter {
                 return { status: 'not_found' };
             }
             const candidate = candidateRes.rows[0];
-            const expectedRoute = expectedRouteId === undefined ? undefined : Number(expectedRouteId);
-            if ((expectedCourierId !== undefined && expectedRouteId === undefined) ||
-                (expectedRouteId !== undefined &&
-                    (!Number.isSafeInteger(expectedRoute) || expectedRoute <= 0 || expectedRoute !== Number(candidate.route_id)))) {
+            if (routeId !== Number(candidate.route_id)) {
                 await client.query('ROLLBACK');
                 return { status: 'not_assigned' };
             }
@@ -993,18 +989,16 @@ class DBAdapter {
                 await client.query('ROLLBACK');
                 return { status: 'not_found' };
             }
-            if (expectedCourierId !== undefined) {
-                if (expectedCourierId === null || String(routeRes.rows[0].courier_id) !== String(expectedCourierId)) {
-                    await client.query('ROLLBACK');
-                    return { status: 'not_assigned' };
-                }
-                const activeCourier = await client.query(
-                    'SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE',
-                    [expectedCourierId]);
-                if (!activeCourier.rowCount) {
-                    await client.query('ROLLBACK');
-                    return { status: 'courier_inactive' };
-                }
+            if (String(routeRes.rows[0].courier_id) !== String(courierId)) {
+                await client.query('ROLLBACK');
+                return { status: 'not_assigned' };
+            }
+            const activeCourier = await client.query(
+                'SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE',
+                [courierId]);
+            if (!activeCourier.rowCount) {
+                await client.query('ROLLBACK');
+                return { status: 'courier_inactive' };
             }
             const stopRes = await client.query(
                 'SELECT * FROM route_stops WHERE id = $1 AND route_id = $2 FOR UPDATE', [id, candidate.route_id]);
@@ -1063,9 +1057,11 @@ class DBAdapter {
     // Завершение доставки — одна транзакция: блокировка остановки/заказа,
     // перевод заказа в COMPLETED, обновление маршрута и постановка уведомления в outbox.
     // Повторный callback получает already и не создаёт второе уведомление.
-    async completeDeliveryStop(stopId, { afterComplete = null, expectedCourierId = undefined, expectedRouteId = undefined } = {}) {
-        const id = Number(stopId);
+    async completeDeliveryStop(stopId, { afterComplete = null, expectedCourierId, expectedRouteId } = {}) {
+        const id = Number(stopId), courierId = Number(expectedCourierId), routeId = Number(expectedRouteId);
         if (!Number.isSafeInteger(id) || id <= 0) return { status: 'not_found' };
+        if (!Number.isSafeInteger(courierId) || courierId <= 0 ||
+            !Number.isSafeInteger(routeId) || routeId <= 0) return { status: 'not_assigned' };
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -1077,10 +1073,7 @@ class DBAdapter {
                 return { status: 'not_found' };
             }
             const candidate = candidateRes.rows[0];
-            const expectedRoute = expectedRouteId === undefined ? undefined : Number(expectedRouteId);
-            if ((expectedCourierId !== undefined && expectedRouteId === undefined) ||
-                (expectedRouteId !== undefined &&
-                    (!Number.isSafeInteger(expectedRoute) || expectedRoute <= 0 || expectedRoute !== Number(candidate.route_id)))) {
+            if (routeId !== Number(candidate.route_id)) {
                 await client.query('ROLLBACK');
                 return { status: 'not_assigned' };
             }
@@ -1106,18 +1099,16 @@ class DBAdapter {
                 await client.query('ROLLBACK');
                 return { status: 'not_found' };
             }
-            if (expectedCourierId !== undefined) {
-                if (expectedCourierId === null || String(routeRes.rows[0].courier_id) !== String(expectedCourierId)) {
-                    await client.query('ROLLBACK');
-                    return { status: 'not_assigned' };
-                }
-                const activeCourier = await client.query(
-                    'SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE',
-                    [expectedCourierId]);
-                if (!activeCourier.rowCount) {
-                    await client.query('ROLLBACK');
-                    return { status: 'courier_inactive' };
-                }
+            if (String(routeRes.rows[0].courier_id) !== String(courierId)) {
+                await client.query('ROLLBACK');
+                return { status: 'not_assigned' };
+            }
+            const activeCourier = await client.query(
+                'SELECT id FROM couriers WHERE id = $1 AND is_active = TRUE AND archived_at IS NULL FOR SHARE',
+                [courierId]);
+            if (!activeCourier.rowCount) {
+                await client.query('ROLLBACK');
+                return { status: 'courier_inactive' };
             }
 
             const stopRes = await client.query(

@@ -33,8 +33,8 @@ test('«Не доставлен»: статус заказа, повторная
         const route = await db.createRoute({ route_number: 'RL-' + key.slice(-4), route_date: '2026-11-14', courier_id: courier.id, status: 'assigned', total_orders: 1, enforceReadyOrders: true,
             stops: [{ order_id: String(o.id), order_number: o.order_number, address: o.address, phone: '1', client_name: 'К', client_chat_id: o.user_id, amount_to_pay: 0, payment_status: 'paid', status: 'pending', comment: '' }] });
         const stopId = route.stops[0].id;
-        assert.equal((await db.acceptRouteStop(route.id, stopId)).status, 'accepted');
-        assert.equal((await db.startRouteIfAllAccepted(route.id)).status !== 'forbidden', true);
+        assert.equal((await db.acceptRouteStop(route.id, stopId, { expectedCourierId: courier.id })).status, 'accepted');
+        assert.equal((await db.startRouteIfAllAccepted(route.id, { expectedCourierId: courier.id })).status !== 'forbidden', true);
         return { o, route, stopId };
     };
 
@@ -44,6 +44,7 @@ test('«Не доставлен»: статус заказа, повторная
     const { enqueue } = require('../bot/outbox');
     const stageKey = 'stage-outbox-enroute:' + a.stopId;
     assert.ok(await db.setStopStage(a.stopId, 'enroute', {
+        expectedCourierId: courier.id, expectedRouteId: a.route.id,
         afterUpdate: async ({ client, stop, stage }) => {
             assert.equal(stop.id, a.stopId);
             assert.equal(stage, 'enroute');
@@ -54,12 +55,14 @@ test('«Не доставлен»: статус заказа, повторная
         'уведомление записано в той же транзакции');
     let duplicateCallbackCalled = false;
     assert.equal(await db.setStopStage(a.stopId, 'enroute', {
+        expectedCourierId: courier.id, expectedRouteId: a.route.id,
         afterUpdate: async () => { duplicateCallbackCalled = true; }
     }), null, 'повтор — без изменения');
     assert.equal(duplicateCallbackCalled, false, 'повторный этап не создаёт повторное уведомление');
 
     const rollbackKey = 'stage-outbox-rollback:' + a.stopId;
     await assert.rejects(db.setStopStage(a.stopId, 'arrived', {
+        expectedCourierId: courier.id, expectedRouteId: a.route.id,
         afterUpdate: async ({ client }) => {
             await enqueue(client, { bot: 'client', dedupKey: rollbackKey, payload: { chat_id: '777031', text: 'rollback' } });
             throw new Error('simulate outbox failure');
@@ -69,14 +72,15 @@ test('«Не доставлен»: статус заказа, повторная
         'этап откатывается при ошибке outbox');
     assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM notification_outbox WHERE dedup_key = $1', [rollbackKey])).rows[0].n, 0,
         'outbox запись откатывается вместе с этапом');
-    assert.ok(await db.setStopStage(a.stopId, 'arrived'));
-    assert.equal(await db.setStopStage(a.stopId, 'enroute'), null, 'после «У клиента» вернуться в «В пути» нельзя');
+    assert.ok(await db.setStopStage(a.stopId, 'arrived', { expectedCourierId: courier.id, expectedRouteId: a.route.id }));
+    assert.equal(await db.setStopStage(a.stopId, 'enroute', { expectedCourierId: courier.id, expectedRouteId: a.route.id }), null, 'после «У клиента» вернуться в «В пути» нельзя');
     assert.equal(await db.setStopStage(a.stopId, 'bogus'), null);
 
     // Недоставка: обязательные уведомления должны быть частью транзакции.
     assert.equal(await status(a.o.id), 'SHIPPING');
     const failRollbackKey = 'stage-outbox-fail-rollback:' + a.stopId;
     await assert.rejects(db.failDeliveryStop(a.stopId, 'Клиента нет дома', {
+        expectedCourierId: courier.id, expectedRouteId: a.route.id,
         afterFailure: async ({ client }) => {
             await enqueue(client, { bot: 'client', dedupKey: failRollbackKey, payload: { chat_id: '777031', text: 'не доставлен' } });
             throw new Error('simulate failed-delivery notification enqueue failure');
@@ -89,6 +93,7 @@ test('«Не доставлен»: статус заказа, повторная
         'outbox также откатывается');
     const failKey = 'stage-outbox-failed:' + a.stopId;
     assert.equal((await db.failDeliveryStop(a.stopId, 'Клиента нет дома', {
+        expectedCourierId: courier.id, expectedRouteId: a.route.id,
         afterFailure: async ({ client, stop }) => {
             await enqueue(client, { bot: 'client', dedupKey: failKey, payload: { chat_id: String(stop.client_chat_id), text: 'Заказ не доставлен' } });
         }
@@ -96,10 +101,10 @@ test('«Не доставлен»: статус заказа, повторная
     assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM notification_outbox WHERE dedup_key = $1', [failKey])).rows[0].n, 1,
         'уведомление фиксируется вместе со статусом');
     assert.equal(await status(a.o.id), 'DELIVERY_FAILED');
-    assert.equal((await db.failDeliveryStop(a.stopId, 'Клиента нет дома')).status, 'already', 'повтор безопасен');
-    assert.equal(await db.setStopStage(a.stopId, 'enroute'), null, 'у закрытой остановки этап не меняется');
+    assert.equal((await db.failDeliveryStop(a.stopId, 'Клиента нет дома', { expectedCourierId: courier.id, expectedRouteId: a.route.id })).status, 'already', 'повтор безопасен');
+    assert.equal(await db.setStopStage(a.stopId, 'enroute', { expectedCourierId: courier.id, expectedRouteId: a.route.id }), null, 'у закрытой остановки этап не меняется');
     assert.equal(await stock(), 8, 'товар пока у курьера/на складе возврата: остаток не меняется');
-    assert.equal((await db.completeDeliveryStop(a.stopId)).status !== 'completed', true, 'недоставленный нельзя «доставить» старой кнопкой');
+    assert.equal((await db.completeDeliveryStop(a.stopId, { expectedCourierId: courier.id, expectedRouteId: a.route.id })).status !== 'completed', true, 'недоставленный нельзя «доставить» старой кнопкой');
     assert.equal(await status(a.o.id), 'DELIVERY_FAILED');
 
     // Причина видна в списке заказов админки
@@ -121,8 +126,8 @@ test('«Не доставлен»: статус заказа, повторная
     // Отмена из «Не доставлен» возвращает товар на склад ровно один раз
     const b = await ship('df2', 3);
     assert.equal(await stock(), 5);
-    await db.setStopStage(b.stopId, 'enroute');
-    assert.equal((await db.failDeliveryStop(b.stopId, 'Неверный адрес')).status, 'failed');
+    await db.setStopStage(b.stopId, 'enroute', { expectedCourierId: courier.id, expectedRouteId: b.route.id });
+    assert.equal((await db.failDeliveryStop(b.stopId, 'Неверный адрес', { expectedCourierId: courier.id, expectedRouteId: b.route.id })).status, 'failed');
     assert.equal(await status(b.o.id), 'DELIVERY_FAILED');
     assert.equal(await db.updateOrderStatus(b.o.id, 'CANCELLED'), true);
     assert.equal(await stock(), 8, 'остаток вернулся');
