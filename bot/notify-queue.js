@@ -4,6 +4,7 @@ const Notifier = require('./services/notifier');
 const { createOutbox } = require('./outbox');
 const { escapeHtml } = require('./services/notifier');
 const widgets = require('./widgets');
+const widgetStore = require('./widget-store');
 
 let _q = null;
 function instance() {
@@ -76,4 +77,31 @@ function editWidget(bot, kind, ref, chatData, { dependsOn = null, db = null } = 
     });
 }
 
-module.exports = { instance, notify, notifyWidget, editWidget, escapeHtml };
+
+function supersede(dedupKey, db = null) {
+    return instance().supersede(dedupKey, db);
+}
+
+// Отозвать сообщение, связанное с остановкой маршрута. Зависимость ждёт завершения исходной отправки,
+// чтобы удалить сообщение даже при гонке с outbox worker.
+function deleteMessageByStop(stopId, { dedupKey, dependsOn, db = null } = {}) {
+    return instance().enqueue({
+        bot: 'courier', method: 'deleteMessage', payload: {},
+        dedupKey, dependsOn, editStopMessage: stopId
+    }, db);
+}
+
+// Отозвать маршрутный лист по dedup key исходной отправки (widget или plain-text fallback).
+function deleteMessageByOutbox(originalDedupKey, { dedupKey, dependsOn, deactivateWidget = null, db = null } = {}) {
+    return instance().enqueue({
+        bot: 'courier', method: 'deleteMessage', payload: {},
+        dedupKey, dependsOn, editOutboxMessage: originalDedupKey,
+        ...(deactivateWidget ? { onSent: { deactivateWidget } } : {})
+    }, db);
+}
+
+function deactivateWidget(kind, ref, db = null) {
+    return widgetStore.deactivate(db || instance().pool, kind, ref);
+}
+
+module.exports = { instance, notify, notifyWidget, editWidget, supersede, deleteMessageByStop, deleteMessageByOutbox, deactivateWidget, escapeHtml };

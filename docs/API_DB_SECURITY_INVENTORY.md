@@ -1034,3 +1034,25 @@ CRM использует текущие server-side auth/session и DB adapter c
 - Manager update/delete требуют `workspace.manage`; delete — soft cancel через `status='cancelled'`, не физическое удаление. Оба endpoint используют строгий positive ID parser.
 - `test/workspace-calendar.pg.test.js` содержит negative cases на чужие задачи, недопустимые поля и недостаточные permissions; существующий тестовый набор также проверяет manager visibility и field constraints.
 - Статус: **STATIC_REVIEWED + TESTED** для указанных self-update/soft-cancel сценариев.
+## 34. 30.11.2026 — confirmed BOLA: transferred stops remained readable by former courier
+
+### Finding: former route owner retained read access to reassigned stop PII
+
+- До исправления `getRouteByIdForCourier(routeId, courierId)` проверял владельца родительского маршрута и активность курьера, но включал в `json_agg(rs.*)` также остановки со статусом `transferred`. При аварийной передаче source route сохраняет прежний `courier_id`, а остановки копируются в новый маршрут и помечаются `transferred`.
+- Общий callback ownership gate поэтому продолжал пропускать старого курьера к source route; `showroute_` вызывал `sendRouteDetails`, который выводил адрес, телефон, комментарий и данные заказа переданной остановки. `route-sheet.loadSheet` также выбирал все остановки source route, а старый route widget оставался активным.
+- DB mutators уже блокировали дальнейшее изменение переданных остановок: например, `setStopStage` с expected courier/route возвращал null. Подтверждённая проблема — **read-only BOLA / stale access к персональным данным после reassignment**, а не обход транзакционной проверки доставки.
+
+### Исправление в branch `security/revoke-transferred-route-data`
+
+- `getRouteByIdForCourier` больше не включает `transferred` stops в courier-scoped result; внутренний/admin `getRouteById` сохраняет полную историю передачи.
+- `getRoutesByDateAndCourier` также исключает `transferred` stops, чтобы дневной список курьера не загружал reassigned customer data; полная история остаётся только в административном `getRoutes/getRouteById`.
+- `route-sheet.loadSheet` теперь строит результат от route с LEFT JOIN только на non-transferred stops; бывший курьер получает пустой список переданных точек.
+- В транзакции передачи деактивируется старый route widget, исходные assignment/outbox sends supersede-ятся, а delete jobs ставятся с dependency на исходные dedup keys. Это удаляет уже отправленные старому курьеру индивидуальные сообщения и маршрутный лист, а также закрывает race, когда исходная отправка ещё находится в `sending`.
+- Outbox получил internal `editOutboxMessage` reference: chat/message ID для `deleteMessage` читаются из ранее отправленной строки того же bot/dedup key; client-supplied chat/message IDs не принимаются.
+- Regression tests в `test/route-transfer.pg.test.js` проверяют, что бывший курьер не получает transferred stops через DB route read и route sheet, в том числе после повторной передачи второму курьеру. `test/outbox.pg.test.js` проверяет безопасное разрешение delete target по исходному dedup key.
+
+### Ограничение остаточной очистки
+
+- Старые ad-hoc сообщения `sendRouteDetails`, которые уже были отправлены до передачи и не имеют сохранённого message ID, нельзя гарантированно удалить задним числом. Новые запросы после transfer больше не раскрывают переданные stops; tracked assignment messages и outbox route sheet удаляются при передаче. Снимки экрана/копии, сохранённые до передачи, технически отозвать невозможно.
+- Outbox удаляет sent/skipped rows старше 14 дней. Для route-sheet widget остаётся `widget_messages` запись, но если исходная outbox row уже purged, delete job по dedup key не сможет восстановить message ID; в таком редком сценарии widget деактивируется, но его старое содержимое может остаться в Telegram. Для fallback plain-text route sheet после purge message ID не хранится отдельно. Courier-scoped DB read всё равно сразу перестаёт возвращать transferred stops.
+- Статус: **CONFIRMED_BOLA — FIXED IN BRANCH, PENDING CI/REVIEW/DEPLOY**. До merge и production deploy исправление не действует в production.

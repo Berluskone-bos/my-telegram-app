@@ -1668,3 +1668,14 @@
 - [ ] Завершить role matrix для всех admin endpoints и всех mutating operations.
 - [ ] Добавить оставшиеся negative PostgreSQL tests: cross-route stop IDs, stale callbacks, disabled/revoked staff, outbox producer integrity и inconsistent archived-courier assignment response.
 - [ ] Отдельно решить с владельцем, сохранять ли предсказуемые `REF-<Telegram ID>` или переходить на opaque referral tokens; runtime не менялся.
+## 30.11.2026 — P1 BOLA: revoke former courier access after emergency route transfer
+
+- [x] Зафиксирован подтверждённый stale read: `getRouteByIdForCourier` и `route-sheet.loadSheet` раскрывали `transferred` stops прежнему владельцу source route после передачи.
+- [x] В courier-scoped `getRouteByIdForCourier`, `getRoutesByDateAndCourier` и `route-sheet.loadSheet` исключены остановки со статусом `transferred`; полная история остаётся только во внутреннем/admin `getRoutes/getRouteById`.
+- [x] На transfer деактивируется старый widget, supersede-ятся исходные assignment/route-sheet sends, а outbox ставит зависимые `deleteMessage` jobs для уже отправленных старому курьеру карточек и маршрутного листа.
+- [x] Добавлена безопасная outbox-ссылка `editOutboxMessage`: ID сообщения разрешается только по `bot + dedup_key + status='sent'`, а не из пользовательского payload.
+- [x] Добавлены regression assertions в `test/route-transfer.pg.test.js` и `test/outbox.pg.test.js`.
+- [ ] Дождаться CI PR и проверить все тесты; затем merge и отдельная проверка Railway deployment/runtime.
+- [ ] После deploy проверить вручную: передать активный маршрут A→B; убедиться, что A не видит переданные адреса в старой кнопке/маршрутном листе, а B получает маршрут и может завершить сверку/доставку.
+- [ ] Учесть ограничение: ранее отправленные ad-hoc `sendRouteDetails` сообщения без сохранённого message ID и пользовательские копии нельзя гарантированно отозвать.
+- [ ] Отдельно решить долгосрочное хранение route-sheet message references: outbox purges sent rows after 14 days; widget деактивируется, но старый widget/fallback message старше retention может остаться в истории.

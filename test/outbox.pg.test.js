@@ -32,7 +32,11 @@ test('очередь: отправка, повтор после сбоя, дед
     const { createOutbox } = require('../bot/outbox');
     await initDB();
     await pool.query('DELETE FROM notification_outbox');
-    t.after(async () => { await pool.query('DELETE FROM notification_outbox'); });
+    await pool.query("DELETE FROM widget_messages WHERE kind = 'route' AND ref LIKE 'route-revocation-test-%'");
+    t.after(async () => {
+        await pool.query('DELETE FROM notification_outbox');
+        await pool.query("DELETE FROM widget_messages WHERE kind = 'route' AND ref LIKE 'route-revocation-test-%'");
+    });
 
     let mode = 'ok'; const calls = [];
     const q = createOutbox({ pool, send: async (bot, method, payload) => {
@@ -55,6 +59,54 @@ test('очередь: отправка, повтор после сбоя, дед
     assert.ok((await row(a)).tg_message_id);
     assert.equal(calls.length, 1);
     assert.deepEqual(await q.processOnce(), { sent: 0, failed: 0, retried: 0, skipped: 0 }, 'отправленное не уходит повторно');
+
+    // Безопасное удаление уже отправленного сообщения по dedup key: chat/message ID берутся только из outbox.
+    const routeSheet = await q.enqueue({ bot: 'courier', dedupKey: 'route-sheet:revocation-test', payload: { chat_id: '777001', text: 'адрес клиента' } });
+    await q.processOnce();
+    const routeSheetRow = await row(routeSheet);
+    const redact = await q.enqueue({
+        bot: 'courier', method: 'deleteMessage', payload: {},
+        dedupKey: 'redact:route-sheet:revocation-test',
+        dependsOn: 'route-sheet:revocation-test',
+        editOutboxMessage: 'route-sheet:revocation-test'
+    });
+    assert.equal((await row(redact)).edit_ref, 'outbox:route-sheet:revocation-test');
+    await q.processOnce();
+    assert.deepEqual(calls.at(-1), {
+        bot: 'courier', method: 'deleteMessage',
+        payload: { chat_id: '777001', message_id: Number(routeSheetRow.tg_message_id) }
+    }, 'delete target is resolved from the original sent row, not client-supplied IDs');
+    assert.equal((await row(redact)).status, 'sent');
+
+    const widgetStore = require('../bot/widget-store');
+    const widgetRef = 'route-revocation-test-' + process.pid + '-' + Date.now();
+    const widgetSend = await q.enqueue({
+        bot: 'courier', method: 'sendWidget', dedupKey: 'route-sheet:' + widgetRef,
+        payload: { chat_id: '777002', html: '<div></div>', chat_data: '{}', caption: 'route' },
+        widget: { kind: 'route', ref: widgetRef, state: {} }
+    });
+    await q.processOnce();
+    assert.equal((await row(widgetSend)).status, 'sent');
+    assert.equal((await widgetStore.get(pool, 'route', widgetRef)).active, true);
+    const widgetDelete = await q.enqueue({
+        bot: 'courier', method: 'deleteMessage', payload: {},
+        dedupKey: 'redact:route-widget:' + widgetRef,
+        dependsOn: 'route-sheet:' + widgetRef,
+        editOutboxMessage: 'route-sheet:' + widgetRef,
+        onSent: { deactivateWidget: { kind: 'route', ref: widgetRef } }
+    });
+    await q.processOnce();
+    assert.equal((await row(widgetDelete)).status, 'sent');
+    assert.equal((await widgetStore.get(pool, 'route', widgetRef)).active, false,
+        'widget stays inactive even when the original send completed after the transfer transaction');
+
+    const missingRedact = await q.enqueue({
+        bot: 'courier', method: 'deleteMessage', payload: {},
+        dedupKey: 'redact:missing-route-sheet',
+        editOutboxMessage: 'missing-route-sheet'
+    });
+    assert.equal((await q.processOnce()).skipped, 1, 'missing original message is safely skipped');
+    assert.equal((await row(missingRedact)).status, 'skipped');
 
     // временный сбой: остаётся в очереди с паузой, потом уходит
     mode = 'fail';

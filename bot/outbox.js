@@ -27,7 +27,8 @@ function classifyError(err) {
     if (msg.includes('message is not modified')) return { kind: 'done' }; // кнопки уже сняты — цель достигнута
     if (err && err.tgCode === 429) return { kind: 'retry', afterSec: (err.retryAfter || 5) + 1 };
     const permanentText = ['bot was blocked', 'chat not found', 'user is deactivated', 'message to edit not found',
-        "message can't be edited", "can't parse entities", 'have no rights', 'bot was kicked', 'peer_id_invalid'];
+        'message to delete not found', "message can't be edited", "message can't be deleted",
+        "can't parse entities", 'have no rights', 'bot was kicked', 'peer_id_invalid'];
     if (permanentText.some(t => msg.includes(t))) return { kind: 'permanent' };
     if (err && (err.tgCode === 400 || err.tgCode === 403 || err.tgCode === 404)) return { kind: 'permanent' };
     return { kind: 'retry' };
@@ -36,7 +37,7 @@ function classifyError(err) {
 // Положить сообщение в очередь. db — pool или client внутри транзакции.
 // item: { bot, method='sendMessage', payload, dedupKey, dependsOn, onSent }
 //   onSent: { stopId } — запомнить message_id отправленного курьеру сообщения в route_stops
-//   editStopMessage: stopId — для editMessageReplyMarkup: message_id взять из route_stops в момент отправки
+//   editStopMessage: stopId — получить chat_id/message_id из route_stops для редактирования или удаления сообщения
 async function enqueue(db, item) {
     if (!BOTS.includes(item.bot)) throw new Error('outbox: неизвестный бот ' + item.bot);
     const delaySec = item.delaySec === undefined ? 0 : item.delaySec;
@@ -47,13 +48,18 @@ async function enqueue(db, item) {
         ? { ...(item.onSent || {}), ...(item.widget ? { widget: { kind: item.widget.kind, ref: String(item.widget.ref) } } : {}),
             ...(item.fallback ? { fallback: item.fallback } : {}) }
         : null;
+    if (item.editOutboxMessage != null &&
+        (typeof item.editOutboxMessage !== 'string' || !item.editOutboxMessage || item.editOutboxMessage.length > 200 || item.editRef)) {
+        throw new Error('outbox: некорректная ссылка на исходное сообщение');
+    }
+    const editRef = item.editOutboxMessage != null ? 'outbox:' + item.editOutboxMessage : (item.editRef || null);
     const r = await db.query(
         `INSERT INTO notification_outbox (bot, method, payload, dedup_key, depends_on, on_sent, edit_stop_id, edit_ref, next_attempt_at)
          VALUES ($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7, $8, NOW() + ($9::int * INTERVAL '1 second'))
          ON CONFLICT (dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING
          RETURNING id`,
         [item.bot, item.method || 'sendMessage', JSON.stringify(item.payload || {}), item.dedupKey || null,
-         item.dependsOn || null, onSent ? JSON.stringify(onSent) : null, item.editStopMessage || null, item.editRef || null, delaySec]);
+         item.dependsOn || null, onSent ? JSON.stringify(onSent) : null, item.editStopMessage || null, editRef, delaySec]);
     if (r.rowCount && item.widget) await widgetStore.upsert(db, item.widget.kind, item.widget.ref, item.widget.state || {});
     return r.rowCount ? r.rows[0].id : null;
 }
@@ -97,7 +103,16 @@ function createOutbox({ pool, send, batch = 10 }) {
             if (!ref) return { skipped: 'нет сообщения для изменения' };
             payload = { ...payload, chat_id: ref.chat_id, message_id: ref.message_id };
         }
-        if (row.edit_ref) {
+        if (row.edit_ref && row.edit_ref.startsWith('outbox:')) {
+            const originalKey = row.edit_ref.slice('outbox:'.length);
+            const original = await pool.query(
+                `SELECT payload->>'chat_id' AS chat_id, tg_message_id
+                   FROM notification_outbox
+                  WHERE dedup_key = $1 AND bot = $2 AND status = 'sent' AND tg_message_id IS NOT NULL
+                  ORDER BY id DESC LIMIT 1`, [originalKey, row.bot]);
+            if (!original.rowCount || !original.rows[0].chat_id) return { skipped: 'нет отправленного исходного сообщения' };
+            payload = { ...payload, chat_id: String(original.rows[0].chat_id), message_id: Number(original.rows[0].tg_message_id) };
+        } else if (row.edit_ref) {
             const i = row.edit_ref.indexOf(':');
             const w = await widgetStore.get(pool, row.edit_ref.slice(0, i), row.edit_ref.slice(i + 1));
             if (!w || !w.active || !w.message_id) return { skipped: 'нет карточки для изменения' };
@@ -130,6 +145,9 @@ function createOutbox({ pool, send, batch = 10 }) {
         }
         if (meta.widget && method === 'sendWidget' && result && result.message_id) {
             await widgetStore.setMessage(pool, meta.widget.kind, meta.widget.ref, payload.chat_id, result.message_id);
+        }
+        if (meta.deactivateWidget && meta.deactivateWidget.kind && meta.deactivateWidget.ref != null) {
+            await widgetStore.deactivate(pool, meta.deactivateWidget.kind, meta.deactivateWidget.ref);
         }
         return { messageId: result && result.message_id ? result.message_id : null };
     }
