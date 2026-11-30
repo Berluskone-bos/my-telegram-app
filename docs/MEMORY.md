@@ -1371,3 +1371,6 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Do not infer inventory mutation, stock movement, or product-management permissions from this visibility exception.
 - Existing PostgreSQL integration test already asserts operator sees daily stock movement indicators while financial totals remain hidden.
 - No application code or role grants changed; policy recorded in the security inventory and task log.
+
+
+- **30.11.2026 — PartsAPI distributed protection (PR in progress).** В отдельной ветке `security/distributed-partsapi-guards` добавлены PostgreSQL-таблицы `api_rate_limits` (IP HMAC, 30/мин для публичного oil API) и `partsapi_daily_usage` (атомарный бюджет по методу/дню). Cache hit не резервирует квоту; каждая фактическая внешняя попытка, включая retry, резервирует единицу. Добавлены PostgreSQL concurrency-тесты. Область не распространяется на все остальные API; distributed single-flight для одновременного cache miss разных процессов оставлен как отдельное улучшение. CI/PR/deploy ещё не подтверждены.
