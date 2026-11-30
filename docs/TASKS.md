@@ -1656,3 +1656,15 @@
 - [ ] CRM остаётся BLOCKED до завершения всех P0 пунктов и отдельного подтверждения владельцем.
 
 Статус этого прохода: статический review и сопоставление имеющихся тестов. Подтверждённых новых IDOR/BOLA не выявлено; аудит не завершён. Изменения в runtime-код и production в этом проходе не вносились.
+
+## 30.11.2026 — P0 IDOR/BOLA: referral, workspace и direct SQL inventory
+
+- [x] API-013: подтвердить Telegram initData auth, distributed rate limit, отсутствие phone query probing, self-referral и owner-substitution guards; зафиксировать остаточный enumeration trade-off из-за `REF-<Telegram ID>`.
+- [x] API-028/029: подтвердить owner-scoped self-update, `workspace.manage` для manager update/soft-cancel и negative PostgreSQL tests.
+- [x] Выполнить grep-level inventory literal `.query(` callsites по runtime `bot/` модулям; проверить `poll-guard.js` как internal advisory-lock SQL.
+- [ ] Полноценный AST scan и поиск динамически алиасированных query wrappers остаются дополнительной проверкой.
+- [ ] Завершить полную карту всех Telegram commands/callback_data и точные assertions для каждого mutating callback.
+- [ ] Завершить полный DB adapter method → caller map; courier caller subset и ключевые customer/order paths проверены, но не все методы.
+- [ ] Завершить role matrix для всех admin endpoints и всех mutating operations.
+- [ ] Добавить оставшиеся negative PostgreSQL tests: cross-route stop IDs, stale callbacks, disabled/revoked staff, outbox producer integrity и inconsistent archived-courier assignment response.
+- [ ] Отдельно решить с владельцем, сохранять ли предсказуемые `REF-<Telegram ID>` или переходить на opaque referral tokens; runtime не менялся.

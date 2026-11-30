@@ -369,8 +369,8 @@
 ### P0 — закрыть до объявления IDOR/BOLA-аудита завершённым
 1. Дособрать полную карту Telegram callback_data/команд для client, courier и admin bots.
 2. Пройти каждый DB adapter method до всех callers и отметить доверенную identity/permission.
-3. Извлечь все прямые SQL statements вне adapter и проверить owner predicate/role gate.
-4. Проверить API-028 self-update workspace и API-029 soft-cancel на горизонтальное/вертикальное повышение прав.
+3. [x] Выполнить grep-level scan всех `.query(` callsites в runtime `bot/` модулях и статически проверить обнаруженные direct SQL surfaces (30.11.2026); полноценный AST scan и поиск динамически алиасированных query wrappers остаются дополнительным GAP.
+4. [x] Проверить API-028 self-update workspace и API-029 soft-cancel на горизонтальное/вертикальное повышение прав (30.11.2026); ownership predicate, manager permission gate и PostgreSQL negative tests подтверждены.
 5. [x] Статически проверить API-033 outbox retry, API-046 order detail и API-058 product image signed URL (30.11.2026); HTTP integration tests для image endpoints остаются GAP.
 6. [x] Статически проверить API-055/056 статус и назначение заказа, включая существующие транзакционные и конкурентные regression tests (30.11.2026); расширение тестовой матрицы остаётся отдельной задачей.
 7. Построить матрицу ролей для всех admin endpoints и всех mutating operations.
@@ -1009,3 +1009,28 @@ CRM использует текущие server-side auth/session и DB adapter c
 - `bot/telegram-update-inbox.js`: inbox scoped по `bot_name + update_id`; claim требует positive Telegram update ID, payload ограничен 1 MiB, а renew/complete/fail требуют непредсказуемый lease UUID. Runtime callers находятся за отдельными Telegram webhook secret checks.
 - `bot/db.js`: прямые SQL вызовы относятся к schema init/migrations и lifecycle, а не к пользовательским объектным API; включены в общий SQL inventory, но не являются самостоятельным HTTP object-access boundary.
 - Статус: **STATIC_REVIEWED** для перечисленных модулей; отдельные concurrency/negative tests существуют для rate limit, inbox и dashboard, но не каждый внутренний helper покрыт тестом.
+
+## 33. 30.11.2026 — API-013 referral enumeration и финальная проверка direct SQL scan
+
+### API-013 — referral code check
+
+- `GET /api/referral/check` требует валидный Telegram `initData`; `userId` из query/body не используется. Route ограничен distributed PostgreSQL rate limiter: 30 запросов в минуту на IP + route scope.
+- `phone` из query не читается и в `resolveReferrer` передаётся `null`. Сравнение телефона выполняется только в order creation flow, где телефон берётся из серверно валидируемых данных заказа.
+- Self-referral по Telegram ID отклоняется в `resolveReferrer`; order creation дополнительно отклоняет совпадение телефона с телефонами приглашающего.
+- Подтверждение тестами: `test/referral-api.pg.test.js` проверяет, что query `phone` не меняет результат проверки кода, подмена `userId` не меняет владельца bonus profile, self code отклоняется, same-phone referral не применяется; `test/referral.pg.test.js` проверяет own-code/own-phone/unknown-code cases.
+- **Остаточный privacy risk, не IDOR:** referral code имеет детерминированный формат `REF-<Telegram ID>`, а `valid` раскрывает, существует ли customer profile/order для указанного ID. Аутентификация и rate limit замедляют enumeration, но не устраняют его полностью. Это соответствует текущей продуктовой схеме «личный код = Telegram ID», поэтому код не менялся. Если требуется исключить проверку существования аккаунта, понадобится отдельное решение владельца о переходе на случайные непрозрачные referral tokens и миграции старых кодов.
+- Статус: **STATIC_REVIEWED + TESTED** по проверке телефона/self-referral/подмены владельца; existence enumeration остаётся известным privacy trade-off.
+
+### Poll guard и direct SQL callsite scan
+
+- Повторный GitHub code search по `.query(` / `query(` в JavaScript runtime подтвердил полный список текущих `bot/` модулей с прямыми query callsites: `outbox`, `tracker`, `oil-routes`, `cancel-flow`, `widget-store`, `partsapi-cache`, `admin-dashboard`, `partsapi-protection`, `workspace-calendar`, `oil-catalog`, `telegram-state-store`, `poll-guard`, `telegram-update-inbox`, `route-sheet`, `db`, `admin-auth`, `db-adapter`, `courier-bot`; `bot.js` проверен отдельно — прямых SQL query callsites нет.
+- `bot/poll-guard.js` использует только PostgreSQL advisory lock/heartbeat/unlock на выделенном соединении, чтобы один экземпляр бота владел polling lock. Внешние object IDs или пользовательские строки в запрос не попадают.
+- Это grep/code-search inventory и ручной review runtime callsites, не полноценный AST-анализ. Динамически построенные wrappers/aliases и SQL, переданный через helper без `.query(`, остаются дополнительной проверкой.
+- Статус: **GREP_INVENTORY_COMPLETE + STATIC_REVIEWED** для найденных literal `.query(` runtime callsites.
+
+### Workspace calendar (API-028/API-029)
+
+- Self-update разрешён только с `workspace.update_self`, только для ровно одного поля `status`, только для `kind='task'` и `assigned_to=req.admin.userId`; чужая задача возвращает 404 без изменения.
+- Manager update/delete требуют `workspace.manage`; delete — soft cancel через `status='cancelled'`, не физическое удаление. Оба endpoint используют строгий positive ID parser.
+- `test/workspace-calendar.pg.test.js` содержит negative cases на чужие задачи, недопустимые поля и недостаточные permissions; существующий тестовый набор также проверяет manager visibility и field constraints.
+- Статус: **STATIC_REVIEWED + TESTED** для указанных self-update/soft-cancel сценариев.
