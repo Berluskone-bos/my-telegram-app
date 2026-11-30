@@ -1435,3 +1435,8 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 
 - `acceptRouteStop`, `startRouteIfAllAccepted`, `setStopStage`, `failDeliveryStop` and `completeDeliveryStop` now fail closed unless caller supplies authenticated courier ID and, for stop mutations, the expected route ID. PR #345 merged; CI 285/285; Railway deployment `f3620b69-6a45-4cee-9112-f438e05eed30` SUCCESS; `gulf-bot` online, `БОТ ГОТОВ`.
 - This closes a defense-in-depth gap, not a confirmed exploit. Full DB adapter method→caller map, complete API route matrix, outbox producer-specific tests and full IDOR/BOLA audit remain open. CRM implementation remains blocked until the full audit is complete.
+
+## 30.11.2026 — admin route matrix and referral privacy
+
+- Protected admin/courier HTTP role matrix is complete for current registered routes: PR #348 merged; CI 285/285. Login/logout/session/staff lifecycle coverage is in admin auth tests. Public Telegram-user APIs, every command/callback, outbox producer-specific negatives and full IDOR/BOLA remain open.
+- Referral codes remain deterministic `REF-<Telegram ID>`. `/api/referral/check` reveals whether the ID belongs to an existing customer profile/order (existence only, not profile fields); authenticated and rate-limited at 30/min per IP+route, but distributed enumeration remains possible. Recommendation: migrate to opaque random tokens and retire legacy codes, pending owner approval to preserve compatibility with previously shared codes.
