@@ -21,6 +21,7 @@ const userError = (msg, status = 400) => Object.assign(new Error(msg), { user: t
 const { buildSystems } = require('./oil-systems');
 const crypto = require('crypto');
 const { reserveDailyRequest } = require('./partsapi-protection');
+let cacheLeaseCleanupTick = 0;
 
 const keyFor = m => process.env['PARTSAPI_KEY_' + m.toUpperCase()];
 
@@ -63,57 +64,132 @@ const isEmptyResponse = (method, d) => {
   return Array.isArray(d) ? d.length === 0 : !d;
 };
 
-const inflight = new Map(); // защита: два одинаковых запроса одновременно = один платный вызов
+const inflight = new Map(); // локальная дедупликация; между экземплярами работает PostgreSQL lease
+
+const SINGLEFLIGHT_LEASE_MS = 120_000;
+const SINGLEFLIGHT_WAIT_MS = 30_000;
+const SINGLEFLIGHT_POLL_MS = 250;
+
+async function readFreshCache(queryable, cacheKey) {
+  const hit = await queryable.query(
+    'SELECT response FROM api_cache WHERE cache_key = $1 AND expires_at > NOW()',
+    [cacheKey]
+  );
+  return hit.rows.length ? { data: hit.rows[0].response, fromCache: true } : null;
+}
+
+async function acquireCacheLease(pool, cacheKey, ownerId) {
+  const result = await pool.query(
+    `INSERT INTO partsapi_cache_locks (cache_key, owner_id, locked_until, updated_at)
+     VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 millisecond'), NOW())
+     ON CONFLICT (cache_key) DO UPDATE SET
+       owner_id = EXCLUDED.owner_id,
+       locked_until = EXCLUDED.locked_until,
+       updated_at = NOW()
+     WHERE partsapi_cache_locks.locked_until <= NOW()
+     RETURNING owner_id`,
+    [cacheKey, ownerId, SINGLEFLIGHT_LEASE_MS]
+  );
+  if (++cacheLeaseCleanupTick % 500 === 0) {
+    pool.query("DELETE FROM partsapi_cache_locks WHERE locked_until < NOW() - INTERVAL '1 day'").catch(() => {});
+  }
+  return result.rowCount === 1;
+}
 
 async function cachedApi(pool, method, params = {}, ttlDays = TTL_DAYS[method] || 30) {
   const clean = Object.entries(params).map(([k, v]) => [k, String(v)]).sort(([a], [b]) => a.localeCompare(b));
   const cacheKey = buildCacheKey(method, clean); // VIN хранится только как HMAC, ключ API сюда не попадает
 
-  const hit = await pool.query('SELECT response FROM api_cache WHERE cache_key = $1 AND expires_at > NOW()', [cacheKey]);
-  if (hit.rows.length) return { data: hit.rows[0].response, fromCache: true };
+  const cached = await readFreshCache(pool, cacheKey);
+  if (cached) return cached;
 
   if (inflight.has(cacheKey)) return inflight.get(cacheKey);
   const job = (async () => {
-    let data;
+    const ownerId = crypto.randomUUID();
+    const deadline = Date.now() + SINGLEFLIGHT_WAIT_MS;
+    let waitedForLeader = false;
+    let ownsLease = false;
+
     try {
-      const url = 'https://api.partsapi.ru?' + new URLSearchParams({ method, key: requireKey(method), ...Object.fromEntries(clean) });
-      // Каждая фактическая попытка резервирует единицу бюджета атомарно в PostgreSQL.
-      // Это учитывает и повторы после сетевых ошибок/5xx, и параллельные экземпляры приложения.
-      let res, lastErr;
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        const reserved = await reserveDailyRequest(pool, method, DAILY_LIMIT);
-        if (!reserved) {
-          console.warn(`[PartsAPI] суточный лимит ${method} исчерпан`);
-          throw userError('Подбор по этой машине сейчас недоступен. Напишите нам — подберём вручную.', 503);
+      while (!ownsLease) {
+        const secondLook = await readFreshCache(pool, cacheKey);
+        if (secondLook) return secondLook;
+
+        // A missing lease means no active leader. A waiter whose observed leader
+        // failed should return a retryable error instead of starting a serial stampede.
+        const currentLease = await pool.query(
+          'SELECT locked_until FROM partsapi_cache_locks WHERE cache_key = $1',
+          [cacheKey]
+        );
+        if (!currentLease.rowCount && waitedForLeader) {
+          throw userError('Подбор не завершился. Повторите запрос немного позже.', 503);
         }
-        try {
-          res = await fetch(url, { signal: AbortSignal.timeout(25000) });
-          if (res.status < 500) break;
-          lastErr = new Error(`HTTP ${res.status}`);
-        } catch (e) { lastErr = e; res = null; }
-        if (attempt < 3) await new Promise(r => setTimeout(r, 700 * attempt));
+
+        ownsLease = await acquireCacheLease(pool, cacheKey, ownerId);
+        if (ownsLease) {
+          // A previous owner may have populated the cache just before its lease expired.
+          const afterLock = await readFreshCache(pool, cacheKey);
+          if (afterLock) return afterLock;
+          break;
+        }
+
+        waitedForLeader = true;
+        if (Date.now() >= deadline) {
+          throw userError('Подбор уже выполняется. Повторите запрос немного позже.', 503);
+        }
+        await new Promise(resolve => setTimeout(resolve, SINGLEFLIGHT_POLL_MS));
       }
-      if (!res) throw lastErr;
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      data = await res.json();
-      await pool.query('INSERT INTO api_request_log (method, ok) VALUES ($1, true)', [method]);
-    } catch (e) {
-      // Лимит исчерпан до внешнего вызова — это не расход PartsAPI и не запись о запросе провайдеру.
-      if (!e.user) {
-        await pool.query('INSERT INTO api_request_log (method, ok, error) VALUES ($1, false, $2)', [method, String(e.message).slice(0, 500)]);
+
+      let data;
+      try {
+        const url = 'https://api.partsapi.ru?' + new URLSearchParams({ method, key: requireKey(method), ...Object.fromEntries(clean) });
+        // Only the lease owner may call PartsAPI. Each retry reserves its own
+        // daily budget unit because the provider may have received the attempt.
+        let res, lastErr;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          const reserved = await reserveDailyRequest(pool, method, DAILY_LIMIT);
+          if (!reserved) {
+            console.warn(`[PartsAPI] суточный лимит ${method} исчерпан`);
+            throw userError('Подбор по этой машине сейчас недоступен. Напишите нам — подберём вручную.', 503);
+          }
+          try {
+            res = await fetch(url, { signal: AbortSignal.timeout(25000) });
+            if (res.status < 500) break;
+            lastErr = new Error(`HTTP ${res.status}`);
+          } catch (e) { lastErr = e; res = null; }
+          if (attempt < 3) await new Promise(r => setTimeout(r, 700 * attempt));
+        }
+        if (!res) throw lastErr;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
+        await pool.query('INSERT INTO api_request_log (method, ok) VALUES ($1, true)', [method]);
+      } catch (e) {
+        // A budget rejection happened before a provider call; it is not a provider request.
+        if (!e.user) {
+          await pool.query('INSERT INTO api_request_log (method, ok, error) VALUES ($1, false, $2)', [method, String(e.message).slice(0, 500)]);
+        }
+        if (e.user) throw e;
+        throw new Error(`${method}: ${e.message}`); // ошибки в кэш НЕ пишем
       }
-      if (e.user) throw e;
-      throw new Error(`${method}: ${e.message}`); // ошибки в кэш НЕ пишем
+
+      const empty = isEmptyResponse(method, data);
+      const days = empty ? EMPTY_TTL_DAYS : ttlDays;
+      await pool.query(
+        `INSERT INTO api_cache (cache_key, method, response, is_empty, fetched_at, expires_at)
+         VALUES ($1, $2, $3, $4, NOW(), NOW() + ($5 || ' days')::interval)
+         ON CONFLICT (cache_key) DO UPDATE SET response = EXCLUDED.response, is_empty = EXCLUDED.is_empty,
+           fetched_at = NOW(), expires_at = EXCLUDED.expires_at`,
+        [cacheKey, method, JSON.stringify(data), empty, String(days)]);
+      return { data, fromCache: false };
+    } finally {
+      if (ownsLease) {
+        // Delete only our own lease. A lease that survives a process crash expires automatically.
+        await pool.query(
+          'DELETE FROM partsapi_cache_locks WHERE cache_key = $1 AND owner_id = $2',
+          [cacheKey, ownerId]
+        ).catch(error => console.warn('[PartsAPI] single-flight lease cleanup failed:', String(error.code || error.name || 'unknown').slice(0, 40)));
+      }
     }
-    const empty = isEmptyResponse(method, data);
-    const days = empty ? EMPTY_TTL_DAYS : ttlDays;
-    await pool.query(
-      `INSERT INTO api_cache (cache_key, method, response, is_empty, fetched_at, expires_at)
-       VALUES ($1, $2, $3, $4, NOW(), NOW() + ($5 || ' days')::interval)
-       ON CONFLICT (cache_key) DO UPDATE SET response = EXCLUDED.response, is_empty = EXCLUDED.is_empty,
-         fetched_at = NOW(), expires_at = EXCLUDED.expires_at`,
-      [cacheKey, method, JSON.stringify(data), empty, String(days)]);
-    return { data, fromCache: false };
   })().finally(() => inflight.delete(cacheKey));
   inflight.set(cacheKey, job);
   return job;
