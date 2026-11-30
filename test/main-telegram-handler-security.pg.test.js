@@ -115,6 +115,21 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
     const unchanged = (await pool.query('SELECT status FROM orders WHERE id = $1', [order.id])).rows[0];
     assert.equal(unchanged.status, 'CONFIRMED', 'чужой callback не меняет статус заказа');
 
+    // Even the configured admin sender cannot use a cancellation button outside their own private chat.
+    await sendUpdate({
+        update_id: 910002,
+        callback_query: {
+            id: 'trusted-sender-group-cancel',
+            data: `cancel_${order.id}`,
+            from: { id: 4242 },
+            message: { message_id: 11, chat: { id: -1004242, type: 'supergroup' } }
+        }
+    });
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const unchangedAfterGroup = (await pool.query('SELECT status FROM orders WHERE id = $1', [order.id])).rows[0];
+    assert.equal(unchangedAfterGroup.status, 'CONFIRMED',
+        'даже доверенный sender не может отменять заказ через callback из group chat');
+
     const payload = {
         type: 'order',
         userId: 999999,
