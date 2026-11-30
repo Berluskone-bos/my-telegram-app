@@ -202,6 +202,8 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
             method: 'PUT', body: { name: 'forbidden product edit' }
         });
         assert.equal(productDenied.status, 403, role + ' cannot edit an existing product ID');
+        const productDeleteDenied = await request('/api/products/' + testProductId, roleCookies[role], { method: 'DELETE', body: {} });
+        assert.equal(productDeleteDenied.status, 403, role + ' cannot delete an existing product ID');
     }
     const untouchedProduct = await pool.query('SELECT name, stock FROM products WHERE id = $1', [testProductId]);
     assert.equal(untouchedProduct.rows[0].name, 'RBAC approvals ' + tag);
@@ -227,6 +229,10 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
         assert.equal(deniedDeactivate.status, 403, role + ' cannot deactivate an existing courier ID');
         const deniedArchive = await request('/api/admin/couriers/' + testCourierId, roleCookies[role], { method: 'DELETE' });
         assert.equal(deniedArchive.status, 403, role + ' cannot archive an existing courier ID');
+        const deniedReactivate = await request('/api/admin/couriers/' + testCourierId + '/reactivate', roleCookies[role], {
+            method: 'POST', body: { reason: 'forbidden' }
+        });
+        assert.equal(deniedReactivate.status, 403, role + ' cannot reactivate an existing courier ID');
     }
     const courierAfterDeniedWrites = await pool.query('SELECT is_active, archived_at FROM couriers WHERE id = $1', [testCourierId]);
     assert.equal(courierAfterDeniedWrites.rows[0].is_active, true);
@@ -374,6 +380,9 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
         ['/api/admin/audit', ['admin']],
         ['/api/admin/staff', ['admin']],
         ['/api/admin/couriers', ['admin']],
+        ['/api/zones', ['admin']],
+        ['/api/map-links?address=Тестовый%20адрес&lat=59.9&lon=30.3', ['admin']],
+        ['/api/oil/usage', ['admin']],
         ['/api/products', ['admin', 'warehouse']],
         ['/api/products/' + testProductId + '/approvals', ['admin']],
         ['/api/products/' + testProductId + '/stock-movements', ['admin', 'warehouse']],
@@ -385,6 +394,13 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
             assert.equal(response.status, allowed.includes(role) ? 200 : 403,
                 role + ' access to ' + path);
         }
+    }
+    // Геокодер валидирует обязательный параметр только после settings.manage gate.
+    assert.equal((await request('/api/geocode', roleCookies.admin)).status, 400,
+        'admin reaches geocoder validation');
+    for (const role of roles) {
+        assert.equal((await request('/api/geocode', roleCookies[role])).status, 403,
+            role + ' cannot reach settings-only geocoder');
     }
     const warehouseOrderResponse = await request('/api/orders/' + testOrderId, roleCookies.warehouse);
     const warehouseOrderBody = await warehouseOrderResponse.json();
