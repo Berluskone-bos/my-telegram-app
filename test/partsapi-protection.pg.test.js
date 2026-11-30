@@ -139,3 +139,22 @@ test('PartsAPI cache hit does not reserve a paid daily request', async () => {
     assert.deepEqual(result, { data: { cached: true }, fromCache: true });
     assert.equal(calls.length, 1, 'only the cache SELECT runs; no budget reservation is made');
 });
+
+test('PostgreSQL API limiter fails closed with retry hint when database is unavailable', async () => {
+    const { createPostgresRateLimit } = require('../bot/partsapi-protection');
+    const limiter = createPostgresRateLimit({
+        async query() { throw new Error('ECONNREFUSED'); }
+    }, 10, 60_000, 'rate-limit-test-secret', 'api-unavailable-test');
+    let nextCalled = false;
+    let statusCode = 200;
+    let body;
+    const response = {
+        set() { return this; },
+        status(value) { statusCode = value; return this; },
+        json(value) { body = value; return this; }
+    };
+    await limiter({ ip: '198.51.100.10' }, response, () => { nextCalled = true; });
+    assert.equal(nextCalled, false);
+    assert.equal(statusCode, 503);
+    assert.equal(body.retry, true);
+});
