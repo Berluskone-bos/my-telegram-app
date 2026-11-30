@@ -146,6 +146,9 @@ function createOutbox({ pool, send, batch = 10 }) {
         if (meta.widget && method === 'sendWidget' && result && result.message_id) {
             await widgetStore.setMessage(pool, meta.widget.kind, meta.widget.ref, payload.chat_id, result.message_id);
         }
+        if (meta.deactivateWidget && meta.deactivateWidget.kind && meta.deactivateWidget.ref != null) {
+            await widgetStore.deactivate(pool, meta.deactivateWidget.kind, meta.deactivateWidget.ref);
+        }
         return { messageId: result && result.message_id ? result.message_id : null };
     }
 
