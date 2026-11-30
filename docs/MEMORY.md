@@ -1386,3 +1386,6 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - В GET /api/orders/:id top-level response filter не удалял price из вложенных items[]. Поскольку validateOrder сохраняет { productId, name, volume, price, qty }, кладовщик мог получить построчные цены при отсутствии sales.view.
 - На ветке security/warehouse-order-item-price-filter добавлен серверный allowlist name/volume/qty для warehouse; оператор, менеджер и администратор сохраняют прежние поля. В UI скрываются цены позиций и итог для ролей без sales.view.
 - Регрессионный тест проверяет вложенную цену; CI и merge ещё ожидаются.
+
+
+- **30.11.2026 — warehouse nested order price fix (PR #321).** В order detail API warehouse теперь получает только name/volume/qty для items; price и productId удаляются на сервере. Admin UI скрывает построчные и итоговую суммы для ролей без sales.view. Unit и HTTP RBAC regression tests покрывают warehouse denial и operator compatibility. PR #321 merged (29ec0d33fd76126ab284325a59a8aa07ec7fcbd1); PR CI 46366414757 SUCCESS; main CI 46366612315 SUCCESS; Railway deployment f71a46e2-941a-427a-bbf9-ea5b2b87ad5e SUCCESS. Production smoke test под warehouse role ещё требуется.

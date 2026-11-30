@@ -1583,9 +1583,13 @@
 - [ ] Проверить required CI и mergeability; не деплоить до подтверждения владельцем.
 
 
-## 30.11.2026 — nested order item price leak (in progress)
+## 30.11.2026 — nested order item price leak (PR #321)
 - [x] Повторно проверить API detail serializer и реальную структуру orders.items.
 - [x] Выявлено: warehouse role не имеет sales.view, но top-level allowlist пропускал вложенные items[].price.
 - [x] Server-side filtering: кладовщик получает только name, volume, qty в позициях заказа.
 - [x] UI скрывает построчные суммы и итоговую сумму для ролей без sales.view.
-- [x] Добавлен regression test; CI/review/merge ещё не выполнены.
+- [x] Unit и HTTP regression tests проверяют: warehouse не получает nested price/productId, operator сохраняет прежний контракт.
+- [x] PR #321 merged: 29ec0d33fd76126ab284325a59a8aa07ec7fcbd1.
+- [x] PR CI run 46366414757 SUCCESS; main CI run 46366612315 SUCCESS.
+- [x] Railway deployment f71a46e2-941a-427a-bbf9-ea5b2b87ad5e SUCCESS.
+- [ ] Production smoke test: войти под warehouse и открыть карточку заказа; проверить, что нет сумм позиций и итоговой суммы.
