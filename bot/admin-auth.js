@@ -52,6 +52,19 @@ function createAdminAuth({ pool, getKey, absoluteMs = 12 * 3600e3, idleMs = 2 * 
         throw new Error('WEBHOOK_SECRET (32+ символа) обязателен для безопасного rate limit');
     }
     const ipKey = ip => crypto.createHmac('sha256', rateLimitSecret).update(String(ip || 'unknown')).digest('hex');
+    // Keep an independently scoped, non-reversible IP fingerprint for admin audit correlation.
+    const auditIpKey = ip => crypto.createHmac('sha256', rateLimitSecret)
+        .update('admin-audit-ip:').update(String(ip || 'unknown')).digest('hex');
+    const AUDITED_READ_PATHS = new Set([
+        '/api/admin/audit',
+        '/api/admin/staff',
+        '/api/admin/couriers',
+        '/api/orders',
+        '/api/orders/customers',
+        '/api/orders/:id',
+        '/api/routes',
+        '/api/dispatch/unassigned-orders'
+    ]);
     const secureReq = req => req.secure || String(req.headers['x-forwarded-proto'] || '').split(',')[0] === 'https';
     const cookieName = req => secureReq(req) ? '__Host-admin_session' : 'admin_session';
     const anyCookie = req => readCookie(req, '__Host-admin_session') || readCookie(req, 'admin_session');
@@ -76,7 +89,7 @@ function createAdminAuth({ pool, getKey, absoluteMs = 12 * 3600e3, idleMs = 2 * 
                 'INSERT INTO admin_audit (session, ip, action, method, path, status, detail, actor_user_id, actor_role) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
                 [
                     sessionId || (req.admin && req.admin.session) || null,
-                    String(req.ip || '').slice(0, 64), action, req.method,
+                    auditIpKey(req.ip), action, req.method,
                     String(req.path || '').slice(0, 200), status || null,
                     detail ? String(detail).slice(0, 300) : null,
                     req.admin && req.admin.userId || null,
@@ -175,12 +188,17 @@ function createAdminAuth({ pool, getKey, absoluteMs = 12 * 3600e3, idleMs = 2 * 
             if (!touched.rowCount) {
                 return res.status(401).json({ error: 'Сессия отозвана или истекла', code: 'AUTH_REQUIRED' });
             }
+            const routePath = String(req.baseUrl || '') + String((req.route && req.route.path) || req.path || '');
             if (unsafe) res.on('finish', () => {
                 const detail = req.body && typeof req.body === 'object'
                     ? AUDIT_FIELDS.filter(k => req.body[k] !== undefined).map(k => k + '=' + String(req.body[k]).slice(0, 40)).join(' ')
                     : '';
-                audit(req, req.method + ' ' + ((req.route && req.route.path) || req.path), res.statusCode, detail);
+                audit(req, req.method + ' ' + routePath, res.statusCode, detail);
             });
+            else if (req.method === 'GET' && AUDITED_READ_PATHS.has(routePath)) {
+                // Log only high-sensitivity reads; ordinary polling endpoints stay out of the audit stream.
+                res.on('finish', () => audit(req, 'READ ' + req.method + ' ' + routePath, res.statusCode, null));
+            }
             return next();
         } catch (e) {
             console.error('[ADMIN AUTH]', String(e.code || e.name || 'unknown').slice(0, 40));
@@ -205,7 +223,7 @@ function createAdminAuth({ pool, getKey, absoluteMs = 12 * 3600e3, idleMs = 2 * 
             'INSERT INTO admin_sessions (token_hash, role, staff_user_id, expires_at, ip, user_agent) ' +
             'VALUES ($1,$2,$3,NOW() + ($4::text || \' milliseconds\')::interval,$5,$6)',
             [hashToken(token), user.role, user.userId || null, String(absoluteMs),
-             String(req.ip || '').slice(0, 64), String(req.headers['user-agent'] || '').slice(0, 200)]
+             auditIpKey(req.ip), null]
         );
         return finishSession(req, res, user, token);
     }
@@ -342,7 +360,7 @@ function createAdminAuth({ pool, getKey, absoluteMs = 12 * 3600e3, idleMs = 2 * 
             try {
                 const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 500);
                 const r = await pool.query(
-                    'SELECT id, at, session, ip, action, method, path, status, detail, actor_user_id, actor_role ' +
+                    'SELECT id, at, session, CASE WHEN ip ~ \'^[0-9a-f]{64}$\' THEN LEFT(ip, 12) ELSE \'legacy\' END AS ip, action, method, path, status, detail, actor_user_id, actor_role ' +
                     'FROM admin_audit ORDER BY id DESC LIMIT $1', [limit]
                 );
                 res.set('Cache-Control', 'no-store');
