@@ -880,3 +880,11 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - Проверяется: два одновременных miss дают один вызов PartsAPI; waiter получает результат из кэша; при ошибке лидера waiter не создаёт ещё одну серию платных retries; истёкший lease после падения владельца можно перехватить.
 - Суточный бюджет продолжает резервироваться атомарно на каждую фактическую попытку; single-flight не ослабляет `PARTSAPI_DAILY_LIMIT`.
 - CI run `46361913634` SUCCESS; PR #319 merged (`faf7f61ccef828cb8d7ee7258c339ae87ee116d9`); Railway deployment `77a8bdb1-60cf-4f70-b544-dcff146b394a` SUCCESS. Runtime logs подтвердили инициализацию БД и статус «БОТ ГОТОВ».
+
+
+## 26. 30.11.2026 — nested order item price visibility
+
+- При повторном аудите GET /api/orders/:id найдено, что top-level allowlist для роли warehouse скрывал total и платёжные поля, но пропускал массив items без фильтрации.
+- validateOrder сохраняет в каждой позиции productId, name, volume, price, qty. Поэтому кладовщик без sales.view мог получить цену каждой позиции через API, несмотря на отсутствие общей суммы.
+- Исправление на ветке security/warehouse-order-item-price-filter: warehouse получает из вложенных позиций только name, volume, qty; operator/admin/manager сохраняют прежний контракт. Админ-интерфейс также не показывает суммы ролям без sales.view.
+- Добавлен регрессионный тест с реальной ценой в items[0].price: проверяет, что кладовщик её не получает, а оператор продолжает получать. Требуется CI и review перед merge.
