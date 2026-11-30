@@ -130,7 +130,7 @@ test('маршрут из 4 заказов: порядок по времени �
     })).status, 'accepted');
     assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM notification_outbox WHERE dedup_key = $1', [acceptKey])).rows[0].n, 1);
     assert.equal((await db.acceptRouteStop(out.route.id, stops[0].id, { expectedCourierId: courier.id })).status, 'already', 'повторное принятие идемпотентно');
-    assert.deepEqual(await db.startRouteIfAllAccepted(out.route.id), { status: 'not_ready', waiting: 3 });
+    assert.deepEqual(await db.startRouteIfAllAccepted(out.route.id, { expectedCourierId: courier.id }), { status: 'not_ready', waiting: 3 });
     for (const stop of stops.slice(1)) assert.equal((await db.acceptRouteStop(out.route.id, stop.id, { expectedCourierId: courier.id })).status, 'accepted');
     const startRollbackKey = 'route-start-rollback:' + out.route.id;
     await assert.rejects(db.startRouteIfAllAccepted(out.route.id, {
