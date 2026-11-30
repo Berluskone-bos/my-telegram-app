@@ -11,6 +11,8 @@ test('orders KPI uses one interactive period card', () => {
     assert.match(html, /class="kpi-panel"/);
     assert.match(html, /class="kpi-periods" role="group" aria-label="Период статистики"/);
     assert.match(html, /kpi-cancelled/);
+    assert.match(html, /const rub = n =>/);
+    assert.match(html, /const dmy = value =>/);
     assert.match(html, /Отменённые:/);
     assert.doesNotMatch(html, /id="ochart"|loadOrderChart|initOrderChart|ochartBody/);
     assert.ok(html.indexOf('class="kpi-chart-wrap"') < html.indexOf('class="kpi-periods"'), 'period buttons are below the chart');
