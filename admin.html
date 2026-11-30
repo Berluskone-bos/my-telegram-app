@@ -2249,7 +2249,7 @@ function applyAdminAccess(me) {
             }
             const last = points[points.length - 1] || [LEFT, BOTTOM];
             const area = points.length ? `${path} L${last[0].toFixed(1)} ${BOTTOM} L${points[0][0].toFixed(1)} ${BOTTOM} Z` : '';
-            const future = last[0] < RIGHT ? `<path class="kpi-future" d="M${last[0].toFixed(1)} ${BOTTOM} H${RIGHT}"/>` : '';
+            const future = last[0] < RIGHT ? `<line class="kpi-future" x1="${last[0].toFixed(1)}" y1="${TOP}" x2="${last[0].toFixed(1)}" y2="${BOTTOM}"/>` : '';
             const grid = [TOP, (TOP + BOTTOM) / 2, BOTTOM].map(y => `<line class="kpi-gridline" x1="${LEFT}" y1="${y}" x2="${RIGHT}" y2="${y}"/>`).join('');
             const circle = `<circle class="kpi-current" cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="5"/>`;
             return `<svg class="kpi-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${grid}<defs><linearGradient id="kpiAreaFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--cyan)" stop-opacity=".28"/><stop offset="100%" stop-color="var(--cyan)" stop-opacity="0"/></linearGradient></defs>${future}<path class="kpi-area" d="${area}"/><path class="kpi-line" pathLength="1" d="${path}"/>${circle}</svg>`;
