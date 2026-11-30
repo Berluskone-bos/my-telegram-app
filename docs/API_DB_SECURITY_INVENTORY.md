@@ -978,3 +978,11 @@ CRM использует текущие server-side auth/session и DB adapter c
 - Полная трассировка всех методов DB adapter до каждого caller и точных test assertions остаётся P0.
 - Нужны HTTP-level tests для product-image routes и дополнительные negative tests на cross-route stop IDs, stale callbacks, inconsistent archived courier edge и outbox producer/retry integrity.
 - CRM остаётся **BLOCKED** до закрытия оставшихся P0 и отдельного подтверждения владельцем.
+
+
+### Legacy admin key compatibility path — production configuration check
+
+- В `bot/admin-auth.js` остаётся compatibility branch: если `getKey()` возвращает непустой `ADMIN_API_KEY`, запрос `POST /api/admin/login` с корректным `body.key` создаёт legacy admin session с ролью `admin`. Поэтому наличие переменной в production было бы критичным фактором риска.
+- Проверены только имена переменных сервиса `gulf-bot` в Railway environment `production`; значения переменных не запрашивались и не выводились. В полном списке rendered service variables `ADMIN_API_KEY` отсутствует. Это включает применимые shared/reference variables для сервиса.
+- При отсутствии ключа legacy login path отвечает 503; `test/admin-auth.pg.test.js` уже проверяет этот fail-closed сценарий.
+- Статус: **PRODUCTION_CONFIG_REVIEWED — legacy key login сейчас отключён конфигурацией**. Это не удаляет кодовую compatibility branch: добавление `ADMIN_API_KEY` в будущем снова активирует вход с полной ролью admin. Не добавлять эту переменную в production; предпочтительно удалить legacy branch после отдельного согласования миграции тестов/bootstrap.
