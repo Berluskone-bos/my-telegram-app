@@ -97,7 +97,7 @@ test('отмена заказа: курьер получает сообщени�
     await pool.query('DELETE FROM notification_outbox'); sent.length = 0;
     const oAccepted = await mkOrder('cf-accepted');
     const accepted = await assign(oAccepted, true);
-    assert.equal((await db.acceptRouteStop(accepted.route.id, accepted.stopId)).status, 'accepted');
+    assert.equal((await db.acceptRouteStop(accepted.route.id, accepted.stopId, { expectedCourierId: courier.id })).status, 'accepted');
     assert.equal((await pool.query('SELECT status FROM route_stops WHERE id = $1', [accepted.stopId])).rows[0].status, 'accepted');
     assert.equal(await db.updateOrderStatus(oAccepted.id, 'CANCELLED'), true);
     assert.equal((await pool.query('SELECT status FROM route_stops WHERE id = $1', [accepted.stopId])).rows[0].status, 'cancelled',
@@ -112,8 +112,8 @@ test('отмена заказа: курьер получает сообщени�
     await pool.query('DELETE FROM notification_outbox'); sent.length = 0;
     const oRace = await mkOrder('cf-race');
     const race = await assign(oRace, true);
-    assert.equal((await db.acceptRouteStop(race.route.id, race.stopId)).status, 'accepted');
-    assert.equal((await db.startRouteIfAllAccepted(race.route.id)).status, 'started');
+    assert.equal((await db.acceptRouteStop(race.route.id, race.stopId, { expectedCourierId: courier.id })).status, 'accepted');
+    assert.equal((await db.startRouteIfAllAccepted(race.route.id, { expectedCourierId: courier.id })).status, 'started');
     const [stageRace, cancelRace] = await Promise.all([
         db.setStopStage(race.stopId, 'enroute', { expectedCourierId: courier.id, expectedRouteId: race.route.id }),
         db.updateOrderStatus(oRace.id, 'CANCELLED')
@@ -177,8 +177,8 @@ test('отмена заказа: курьер получает сообщени�
     await pool.query('DELETE FROM notification_outbox'); sent.length = 0;
     const oCompleteRace = await mkOrder('cf-complete-race');
     const completeRace = await assign(oCompleteRace, true);
-    assert.equal((await db.acceptRouteStop(completeRace.route.id, completeRace.stopId)).status, 'accepted');
-    assert.equal((await db.startRouteIfAllAccepted(completeRace.route.id)).status, 'started');
+    assert.equal((await db.acceptRouteStop(completeRace.route.id, completeRace.stopId, { expectedCourierId: courier.id })).status, 'accepted');
+    assert.equal((await db.startRouteIfAllAccepted(completeRace.route.id, { expectedCourierId: courier.id })).status, 'started');
     const [completionRace, cancellationRace] = await Promise.all([
         db.completeDeliveryStop(completeRace.stopId, { expectedCourierId: courier.id, expectedRouteId: completeRace.route.id }),
         db.updateOrderStatus(oCompleteRace.id, 'CANCELLED')
