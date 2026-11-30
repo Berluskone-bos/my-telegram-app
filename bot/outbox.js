@@ -37,7 +37,7 @@ function classifyError(err) {
 // Положить сообщение в очередь. db — pool или client внутри транзакции.
 // item: { bot, method='sendMessage', payload, dedupKey, dependsOn, onSent }
 //   onSent: { stopId } — запомнить message_id отправленного курьеру сообщения в route_stops
-//   editStopMessage: stopId — для editMessageReplyMarkup: message_id взять из route_stops в момент отправки
+//   editStopMessage: stopId — получить chat_id/message_id из route_stops для редактирования или удаления сообщения
 async function enqueue(db, item) {
     if (!BOTS.includes(item.bot)) throw new Error('outbox: неизвестный бот ' + item.bot);
     const delaySec = item.delaySec === undefined ? 0 : item.delaySec;
