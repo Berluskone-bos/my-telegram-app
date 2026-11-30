@@ -458,6 +458,26 @@ CREATE TABLE IF NOT EXISTS api_request_log (
 );
 CREATE INDEX IF NOT EXISTS idx_api_log_created ON api_request_log (created_at);
 
+-- Общие лимиты публичного API и атомарный суточный бюджет PartsAPI.
+-- IP хранится только как HMAC-SHA-256; счётчики общие для всех экземпляров приложения.
+CREATE TABLE IF NOT EXISTS api_rate_limits (
+  scope             VARCHAR(64) NOT NULL,
+  ip_hash           CHAR(64) NOT NULL,
+  window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  request_count     INTEGER NOT NULL DEFAULT 0 CHECK (request_count >= 0),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (scope, ip_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_api_rate_limits_updated ON api_rate_limits (updated_at);
+
+CREATE TABLE IF NOT EXISTS partsapi_daily_usage (
+  method        VARCHAR(50) NOT NULL,
+  usage_date    DATE NOT NULL DEFAULT CURRENT_DATE,
+  request_count INTEGER NOT NULL DEFAULT 0 CHECK (request_count >= 0),
+  PRIMARY KEY (method, usage_date)
+);
+
+
 -- Вход в админку: сессии (в БД только хэш токена) и журнал действий
 CREATE TABLE IF NOT EXISTS admin_sessions (
   token_hash  TEXT PRIMARY KEY,
