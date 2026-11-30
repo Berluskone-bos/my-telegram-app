@@ -21,6 +21,7 @@ test('PartsAPI protection: PostgreSQL limiter is shared and daily budget is atom
     t.after(async () => {
         await pool.query('DELETE FROM api_rate_limits WHERE scope = $1 AND ip_hash = $2', [scope, ipHash]);
         await pool.query('DELETE FROM partsapi_daily_usage WHERE method = $1', [method]);
+        await pool.end();
     });
 
     const firstReplica = createPostgresRateLimit(pool, 3, 60_000, secret, scope);
