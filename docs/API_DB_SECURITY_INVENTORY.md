@@ -830,3 +830,15 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - This is defense-in-depth for local cache identifiers. It does not prevent PartsAPI from receiving the VIN, encrypt cached response JSON, or remove VINs already present in historical cache rows.
 - Code search confirms `decodeVin` has no runtime caller in the current repository (only its definition/export); `vin_lookup` appears in the schema and that legacy helper, plus archived project material. The current public route uses `oil-catalog.vinSearch` and `cachedApi`. Historical rows, if any, are not inspected or deleted.
 - Remaining review items: verify the exact deployed limiter/proxy behavior; consider a distributed rate limit and atomic daily PartsAPI budget; agree and document a retention period for VIN-derived cache data.
+
+
+### 2026-11-30 — распределённый лимит публичного PartsAPI и атомарный бюджет
+
+- Пять публичных маршрутов подбора масла используют общий PostgreSQL fixed-window limiter: 30 запросов за 60 секунд на IP и scope `oil-public`. Счётчик обновляется одним `INSERT ... ON CONFLICT DO UPDATE`; два экземпляра приложения не получают независимые лимиты.
+- В `api_rate_limits` сохраняется только HMAC-SHA-256 IP (ключ — существующий `BOT_TOKEN`), а не исходный адрес. При ошибке PostgreSQL middleware работает fail-closed и возвращает 503, не пропуская запрос без лимита.
+- Суточный бюджет учитывается в `partsapi_daily_usage` по паре `(method, usage_date)`. Атомарный upsert резервирует одну единицу только пока счётчик ниже `PARTSAPI_DAILY_LIMIT`; текущая дата определяется PostgreSQL `CURRENT_DATE`.
+- Бюджет резервируется перед каждой фактической попыткой PartsAPI, включая повторы при сетевых ошибках/5xx. Неуспешная попытка тоже может расходовать квоту провайдера и потому учитывается консервативно.
+- Cache hit возвращается до резервирования; он не увеличивает суточный счётчик. `GET /api/oil/usage` теперь показывает фактические резервирования текущего дня из `partsapi_daily_usage`, а не число логических строк журнала.
+- Добавлены PostgreSQL-тесты на общий лимит двух независимых middleware-экземпляров, 429/Retry-After, отсутствие открытого IP, конкурентное превышение дневного бюджета, новый день и cache hit.
+- Область действия ограничена публичными маршрутами `/api/oil/*`; это не завершает задачу общего лимитера для всех API и не меняет process-local middleware остальных маршрутов.
+- Ограничение: два разных процесса всё ещё могут одновременно пройти cache miss для одного и того же cache key и сделать повторный платный вызов; атомарный бюджет не даст превысить квоту, но распределённый single-flight для одинаковых cache misses остаётся отдельным улучшением.
