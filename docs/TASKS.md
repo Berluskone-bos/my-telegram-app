@@ -1593,3 +1593,11 @@
 - [x] PR CI run 46366414757 SUCCESS; main CI run 46366612315 SUCCESS.
 - [x] Railway deployment f71a46e2-941a-427a-bbf9-ea5b2b87ad5e SUCCESS.
 - [ ] Production smoke test: войти под warehouse и открыть карточку заказа; проверить, что нет сумм позиций и итоговой суммы.
+
+
+## 30.11.2026 — admin audit read events and IP minimization (in progress)
+- [x] Add allowlisted audit events for sensitive authenticated GET reads; avoid ordinary polling routes.
+- [x] Store purpose-scoped HMAC-SHA-256 IP fingerprints in new admin sessions and audit rows; stop storing raw User-Agent.
+- [x] Limit audit API IP display to a 12-character fingerprint; mask pre-change raw values as legacy.
+- [x] Add regression coverage for read event, HMAC IP, no raw IP/User-Agent, and audit API masking.
+- [ ] Verify CI, merge, and Railway deployment; then perform production smoke test.
