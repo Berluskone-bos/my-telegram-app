@@ -92,10 +92,11 @@ function deleteMessageByStop(stopId, { dedupKey, dependsOn, db = null } = {}) {
 }
 
 // Отозвать маршрутный лист по dedup key исходной отправки (widget или plain-text fallback).
-function deleteMessageByOutbox(originalDedupKey, { dedupKey, dependsOn, db = null } = {}) {
+function deleteMessageByOutbox(originalDedupKey, { dedupKey, dependsOn, deactivateWidget = null, db = null } = {}) {
     return instance().enqueue({
         bot: 'courier', method: 'deleteMessage', payload: {},
-        dedupKey, dependsOn, editOutboxMessage: originalDedupKey
+        dedupKey, dependsOn, editOutboxMessage: originalDedupKey,
+        ...(deactivateWidget ? { onSent: { deactivateWidget } } : {})
     }, db);
 }
 
