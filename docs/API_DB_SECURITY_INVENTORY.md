@@ -961,8 +961,8 @@ CRM использует текущие server-side auth/session и DB adapter c
 - Upload `POST /api/products/images` требует `verifyAdmin + settings.manage`, ограничивает размер 5 MiB, принимает только JPEG/PNG/WebP и проверяет сигнатуру содержимого, а не только MIME. Ключ создаётся сервером как случайный UUID в namespace `products/`.
 - Public read endpoint разрешает только ключи формата `products/<random-id>.(jpg|png|webp)`, выдаёт HTTPS presigned GET URL максимум на 600 секунд и ставит `Cache-Control: private, max-age=300`. В коде нет произвольного path/key input за пределами allowlist.
 - Публичность чтения соответствует назначению: это изображения каталога, не документы клиентов/сотрудников. Вывод действует при условии, что в bucket namespace `products/` хранятся только публичные изображения товаров.
-- `test/product-image-storage.test.js` покрывает сигнатуры форматов, пустой/слишком большой файл, небезопасный ключ, отсутствие конфигурации и HTTPS presign. HTTP-level tests на отказ неавторизованной загрузке, неизвестный key и redirect/cache headers пока не найдены.
-- Статус: **STATIC_REVIEWED**; отдельный HTTP integration test и проверка состава bucket namespace остаются GAP. Подтверждённого IDOR/BOLA не найдено.
+- PR #334 merged as `fef355a5f059d9566386dc526db2bcfd8495a5d1`; required CI test job SUCCESS.
+- Статус: **STATIC_REVIEWED + HTTP_INTEGRATION_TESTED** для auth/validation/redirect/error paths. Проверка фактического содержимого production bucket namespace `products/` остаётся GAP; подтвердить, что там только публичные изображения товаров. Подтверждённого IDOR/BOLA в проверенных image routes не найдено.
 
 ### Прямые SQL callsites, проверенные в этом проходе
 
