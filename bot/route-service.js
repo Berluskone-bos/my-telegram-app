@@ -186,6 +186,7 @@ function createRouteService({ db, geocoder = null, queue, planner = defaultPlann
                     await queue.deleteMessageByOutbox(originalKey, {
                         dedupKey: `route-transfer-redact-sheet:${sourceRouteId}:${originalKey}`,
                         dependsOn: originalKey,
+                        ...(originalKey.startsWith('route-sheet:') ? { deactivateWidget: { kind: 'route', ref: sourceRouteId } } : {}),
                         db: client
                     });
                 }
