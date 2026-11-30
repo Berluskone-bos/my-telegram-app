@@ -7,7 +7,7 @@ const order = {
     id:17, order_number:'AP-123', user_id:'777', user_name:'Иван',
     phone:'+79990000000', address:'СПб, Невский, 1', total:2500,
     status:'ASSEMBLING', delivery_type:'delivery',
-    items:[{name:'Масло',qty:2}], payment:'cash', payment_status:'unpaid',
+    items:[{productId:12,name:'Масло',volume:'4 л',qty:2,price:1250}], payment:'cash', payment_status:'unpaid',
     comment:'Внутренняя заметка', created_at:'2026-11-19T10:00:00.000Z'
 };
 
@@ -30,6 +30,7 @@ test('оператор в деталях получает телефон, адр
     assert.equal(result.phone,order.phone);
     assert.equal(result.address,order.address);
     assert.deepEqual(result.items,order.items);
+    assert.equal(result.items[0].price, 1250, 'operator retains line price needed for order processing');
     assert.equal(result.payment,order.payment);
     assert.equal(result.total,order.total);
     assert.equal(result.comment,order.comment);
@@ -49,7 +50,9 @@ test('кладовщик в списке получает операционны
 
 test('кладовщик видит состав заказа, но не персональные и финансовые данные',()=>{
     const result=filterOrderDetails(order,'warehouse');
-    assert.deepEqual(result.items,order.items);
+    assert.deepEqual(result.items, [{ name: 'Масло', volume: '4 л', qty: 2 }]);
+    assert.equal(Object.hasOwn(result.items[0], 'price'), false, 'warehouse details must not expose line price');
+    assert.equal(Object.hasOwn(result.items[0], 'productId'), false, 'warehouse does not need internal product IDs');
     assert.equal(Object.hasOwn(result,'total'),false,'warehouse details must not expose order total');
     for(const key of ['user_id','user_name','phone','address','payment','payment_status','comment']) {
         assert.equal(Object.hasOwn(result,key),false,key);

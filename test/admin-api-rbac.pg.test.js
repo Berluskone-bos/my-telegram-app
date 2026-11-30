@@ -172,9 +172,11 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
     assert.equal((await pool.query('SELECT status FROM delivery_routes WHERE id = $1', [testRouteId])).rows[0].status, 'assigned',
         'rejected transfer requests do not mutate the route');
     const orderInsert = await pool.query(
-        `INSERT INTO orders (order_number, user_name, status, delivery_type)
-         VALUES ($1, 'RBAC test', 'SHIPPING', 'delivery') RETURNING id`,
-        ['RBAC-TEST-' + tag.slice(-8)]);
+        `INSERT INTO orders (order_number, user_name, status, delivery_type, items)
+         VALUES ($1, 'RBAC test', 'SHIPPING', 'delivery', $2::jsonb) RETURNING id`,
+        ['RBAC-TEST-' + tag.slice(-8), JSON.stringify([
+            { productId: 123, name: 'Тестовое масло', volume: '4 л', price: 1250, qty: 2 }
+        ])]);
     testOrderId = orderInsert.rows[0].id;
     await pool.query(
         `INSERT INTO route_stops (route_id, order_id, order_number, stop_number, address, status)
@@ -283,6 +285,14 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
                 role + ' access to ' + path);
         }
     }
+    const warehouseOrderResponse = await request('/api/orders/' + testOrderId, roleCookies.warehouse);
+    const warehouseOrderBody = await warehouseOrderResponse.json();
+    assert.deepEqual(warehouseOrderBody.items, [{ name: 'Тестовое масло', volume: '4 л', qty: 2 }],
+        'warehouse HTTP detail response must strip nested line price and internal product ID');
+    const operatorOrderResponse = await request('/api/orders/' + testOrderId, roleCookies.operator);
+    const operatorOrderBody = await operatorOrderResponse.json();
+    assert.equal(operatorOrderBody.items[0].price, 1250,
+        'operator HTTP detail response retains line price under existing policy');
 
     const mutationCases = [
         {

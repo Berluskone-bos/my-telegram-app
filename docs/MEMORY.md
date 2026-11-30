@@ -1380,3 +1380,9 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 
 
 - **30.11.2026 — PartsAPI distributed single-flight (PR #319 merged and deployed).** Добавлена таблица `partsapi_cache_locks` с owner UUID и 120-second lease. `cachedApi` использует PostgreSQL lease между процессами, повторно проверяет cache после lock acquisition, ограничивает ожидание 30 секунд и не допускает serial retry stampede после ошибки лидера. Просроченный lease можно перехватить после crash; суточный бюджет PartsAPI резервируется только владельцем на каждую фактическую попытку. PostgreSQL tests с двумя независимыми pools и двумя экземплярами модуля прошли. CI run `46361913634` SUCCESS; merge `faf7f61ccef828cb8d7ee7258c339ae87ee116d9`; Railway deployment `77a8bdb1-60cf-4f70-b544-dcff146b394a` SUCCESS; runtime logs подтвердили `Бот готов` и инициализацию БД.
+
+
+## 30.11.2026 — warehouse nested order price visibility
+- В GET /api/orders/:id top-level response filter не удалял price из вложенных items[]. Поскольку validateOrder сохраняет { productId, name, volume, price, qty }, кладовщик мог получить построчные цены при отсутствии sales.view.
+- На ветке security/warehouse-order-item-price-filter добавлен серверный allowlist name/volume/qty для warehouse; оператор, менеджер и администратор сохраняют прежние поля. В UI скрываются цены позиций и итог для ролей без sales.view.
+- Регрессионный тест проверяет вложенную цену; CI и merge ещё ожидаются.

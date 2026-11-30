@@ -25,11 +25,24 @@ function filterOrderListItem(order, role) {
     return {};
 }
 
+function filterWarehouseItems(items) {
+    if (!Array.isArray(items)) return [];
+    // Warehouse needs product identity and quantity for picking, never line prices.
+    return items.map(item => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+        return pickFields(item, ['name', 'volume', 'qty']);
+    }).filter(Boolean);
+}
+
 function filterOrderDetails(order, role) {
     if (FULL_ACCESS_ROLES.has(role)) return order;
     if (role === 'operator') return pickFields(order, OPERATOR_DETAIL_FIELDS);
-    if (role === 'warehouse') return pickFields(order, WAREHOUSE_DETAIL_FIELDS);
+    if (role === 'warehouse') {
+        const visible = pickFields(order, WAREHOUSE_DETAIL_FIELDS);
+        visible.items = filterWarehouseItems(visible.items);
+        return visible;
+    }
     return {};
 }
 
-module.exports = { filterOrderListItem, filterOrderDetails };
+module.exports = { filterOrderListItem, filterOrderDetails, filterWarehouseItems };
