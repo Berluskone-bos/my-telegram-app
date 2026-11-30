@@ -15,12 +15,12 @@ async function loadSheet(db, routeId, { expectedCourierId, activeStopId = null, 
     if (!Number.isSafeInteger(rid) || rid <= 0 || !Number.isSafeInteger(cid) || cid <= 0) return null;
     const r = await db.query(
         `SELECT rs.id, rs.order_number, rs.address, rs.status, rs.eta_at, dr.route_number
-           FROM route_stops rs
-           JOIN delivery_routes dr ON dr.id = rs.route_id AND dr.courier_id = $2
+           FROM delivery_routes dr
            JOIN couriers c ON c.id = dr.courier_id AND c.is_active = TRUE AND c.archived_at IS NULL
-          WHERE rs.route_id = $1 ORDER BY rs.stop_number`, [rid, cid]);
+           LEFT JOIN route_stops rs ON rs.route_id = dr.id AND rs.status <> 'transferred'
+          WHERE dr.id = $1 AND dr.courier_id = $2 ORDER BY rs.stop_number`, [rid, cid]);
     if (!r.rows.length) return null;
-    const stops = r.rows.map(s => ({
+    const stops = r.rows.filter(s => s.id != null).map(s => ({
         order_number: s.order_number, address: s.address,
         status: activeStopId && Number(s.id) === Number(activeStopId) && s.status === 'pending' ? 'in_progress' : s.status,
         clock: s.eta_at && ['pending', 'in_progress'].includes(s.status) ? planner.formatEta(s.eta_at, now).clock : ''
