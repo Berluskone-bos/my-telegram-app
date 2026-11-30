@@ -1045,6 +1045,7 @@ CRM использует текущие server-side auth/session и DB adapter c
 ### Исправление в branch `security/revoke-transferred-route-data`
 
 - `getRouteByIdForCourier` больше не включает `transferred` stops в courier-scoped result; внутренний/admin `getRouteById` сохраняет полную историю передачи.
+- `getRoutesByDateAndCourier` также исключает `transferred` stops, чтобы дневной список курьера не загружал reassigned customer data; полная история остаётся только в административном `getRoutes/getRouteById`.
 - `route-sheet.loadSheet` теперь строит результат от route с LEFT JOIN только на non-transferred stops; бывший курьер получает пустой список переданных точек.
 - В транзакции передачи деактивируется старый route widget, исходные assignment/outbox sends supersede-ятся, а delete jobs ставятся с dependency на исходные dedup keys. Это удаляет уже отправленные старому курьеру индивидуальные сообщения и маршрутный лист, а также закрывает race, когда исходная отправка ещё находится в `sending`.
 - Outbox получил internal `editOutboxMessage` reference: chat/message ID для `deleteMessage` читаются из ранее отправленной строки того же bot/dedup key; client-supplied chat/message IDs не принимаются.
