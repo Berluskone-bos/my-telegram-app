@@ -117,7 +117,7 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
 
     // Even the configured admin sender cannot use a cancellation button outside their own private chat.
     await sendUpdate({
-        update_id: 910002,
+        update_id: 910006,
         callback_query: {
             id: 'trusted-sender-group-cancel',
             data: `cancel_${order.id}`,
