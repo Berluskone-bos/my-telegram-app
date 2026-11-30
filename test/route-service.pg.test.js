@@ -225,7 +225,7 @@ test('маршрут из 4 заказов: порядок по времени �
     const remaining = cancelStops.find(s => s.order_number === cancelA.order_number);
     assert.deepEqual(await db.startRouteIfAllAccepted(cancelRoute.route.id, { expectedCourierId: courier.id }), { status: 'not_ready', waiting: 1 });
     assert.equal((await db.acceptRouteStop(cancelRoute.route.id, remaining.id, { expectedCourierId: courier.id })).status, 'accepted');
-    assert.equal((await db.startRouteIfAllAccepted(cancelRoute.route.id)).status, 'started');
+    assert.equal((await db.startRouteIfAllAccepted(cancelRoute.route.id, { expectedCourierId: courier.id })).status, 'started');
     assert.equal((await db.getRouteById(cancelRoute.route.id)).stops.find(s => s.order_number === cancelB.order_number).status, 'cancelled');
 
     // Ошибка записи уведомления должна откатить создание маршрута и всех его остановок.
