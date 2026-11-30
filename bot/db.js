@@ -477,6 +477,16 @@ CREATE TABLE IF NOT EXISTS partsapi_daily_usage (
   PRIMARY KEY (method, usage_date)
 );
 
+-- Preserve today's usage when upgrading from the former api_request_log counter.
+-- The old log counted logical calls (not retries), so this is a conservative lower-bound seed.
+INSERT INTO partsapi_daily_usage (method, usage_date, request_count)
+SELECT method, CURRENT_DATE, COUNT(*)::int
+  FROM api_request_log
+ WHERE created_at >= date_trunc('day', NOW())
+ GROUP BY method
+ON CONFLICT (method, usage_date) DO UPDATE
+  SET request_count = GREATEST(partsapi_daily_usage.request_count, EXCLUDED.request_count);
+
 
 -- Вход в админку: сессии (в БД только хэш токена) и журнал действий
 CREATE TABLE IF NOT EXISTS admin_sessions (
