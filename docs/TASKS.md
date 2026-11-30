@@ -1620,7 +1620,7 @@
 - [x] Сопоставлены оба runtime callsite `getCourierByTelegramId`: маршрутная карточка дополнительно проверяет владельца через `getRouteByIdForCourier`; photo handler проверяет общий active predicate.
 - [x] Унифицирована проверка активного курьера: `is_active=true` и `archived_at IS NULL`.
 - [x] Добавлен regression test на inconsistent archived row (`is_active=true`, `archived_at` заполнен).
-- [ ] Проверить required CI, mergeability и затем обновить документацию о результате.
+- [x] PR #327 merged (`57684872518aac7c7ccc7601648944fbcd5a4039`); PR CI `46382841592` SUCCESS; Railway deployment `e36ab96e-aa33-4883-a746-f60d4004cdfb` SUCCESS; runtime logs подтвердили `БОТ ГОТОВ`.
 
 
 ## 30.11.2026 — CRM Автопромойл: архитектурное решение зафиксировано
@@ -1635,3 +1635,23 @@
 - [ ] Реализовывать по этапам и отдельным PR с negative tests, required CI green и production smoke tests для runtime изменений.
 
 Текущий P0 IDOR/BOLA checklist в docs/API_DB_SECURITY_INVENTORY.md остаётся приоритетом и не считается закрытым.
+
+
+## 30.11.2026 — P0 IDOR/BOLA: outbox, order detail, assignment, product images
+
+- [x] API-033: проверить `settings.manage`, strict ID validation, SQL retry только `status='failed'`, отсутствие client-controlled payload/recipient и отказ manager/operator/warehouse на реальной failed row.
+- [x] API-046: проверить `orders.view`, `no-store`, role-specific response allowlists и nested order items; operator сохраняет утверждённые суммы/цены/payment method, warehouse не получает суммы, line prices и product IDs.
+- [x] API-055: проверить status-specific permissions, courier-only delivery statuses, row lock, transition matrix, delivery type и transactional cancellation.
+- [x] API-056: проверить strict IDs, готовность заказа, duplicate active stop prevention, row locks и active/non-archived courier predicate в final DB transaction; существующий test подтверждает, что из двух конкурентных назначений проходит одно.
+- [x] API-057/058: проверить admin-only upload, 5 MiB limit, JPEG/PNG/WebP content signatures, random UUID key, allowlisted product namespace и presigned GET максимум на 600 секунд.
+- [x] Прямые SQL review: `oil-routes.js`, `oil-catalog.js`, текущий VIN path в `partsapi-cache.js`, `route-sheet.js`, `cancel-flow.js`; подтверждены parameter binding и/или server-side permission/owner scope.
+- [ ] Добавить HTTP integration tests для product-image upload (unauthenticated/insufficient role), unknown key, redirect и cache headers.
+- [ ] Проверить фактическое содержимое production bucket: namespace `products/` должен содержать только публичные изображения каталога.
+- [ ] Добавить отдельный test для inconsistent courier row (`is_active=true`, `archived_at IS NOT NULL`) на одиночном `/api/orders/:id/assign`; DB guard уже fail-closed, но endpoint сейчас может ответить 500 вместо 409.
+- [ ] Завершить AST/grep scan всех runtime SQL callsites и связать каждый callsite с caller, actor/permission и объектной областью.
+- [ ] Завершить трассировку каждого DB adapter method до всех callers и точных test assertions.
+- [x] Проверить production Railway variable names для legacy admin login: `ADMIN_API_KEY` отсутствует в полном списке rendered variables сервиса `gulf-bot`; значения секретов не читались. При отсутствии ключа login branch возвращает 503, это покрыто `test/admin-auth.pg.test.js`.
+- [ ] Продолжить negative tests: cross-route stop ID, stale callbacks, outbox producer integrity и disabled/revoked staff.
+- [ ] CRM остаётся BLOCKED до завершения всех P0 пунктов и отдельного подтверждения владельцем.
+
+Статус этого прохода: статический review и сопоставление имеющихся тестов. Подтверждённых новых IDOR/BOLA не выявлено; аудит не завершён. Изменения в runtime-код и production в этом проходе не вносились.
