@@ -477,6 +477,16 @@ CREATE TABLE IF NOT EXISTS partsapi_daily_usage (
   PRIMARY KEY (method, usage_date)
 );
 
+-- Cross-process single-flight lease for identical PartsAPI cache misses.
+-- The owner token prevents one process from releasing another process's lease.
+CREATE TABLE IF NOT EXISTS partsapi_cache_locks (
+  cache_key   TEXT PRIMARY KEY,
+  owner_id    UUID NOT NULL,
+  locked_until TIMESTAMPTZ NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_partsapi_cache_locks_expiry ON partsapi_cache_locks (locked_until);
+
 -- Preserve today's usage when upgrading from the former api_request_log counter.
 -- The old log counted logical calls (not retries), so this is a conservative lower-bound seed.
 INSERT INTO partsapi_daily_usage (method, usage_date, request_count)
