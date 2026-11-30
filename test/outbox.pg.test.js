@@ -82,6 +82,7 @@ test('очередь: отправка, повтор после сбоя, дед
         widget: { kind: 'route', ref: widgetRef, state: {} }
     });
     await q.processOnce();
+    assert.equal((await row(widgetSend)).status, 'sent');
     assert.equal((await widgetStore.get(pool, 'route', widgetRef)).active, true);
     const widgetDelete = await q.enqueue({
         bot: 'courier', method: 'deleteMessage', payload: {},
