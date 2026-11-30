@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { registerWebhookInfoRoute } = require('../bot/webhook-info-route');
 
-test('webhook-info requires an authenticated administrator session', async () => {
+test('webhook-info allows only admin and rejects every non-admin staff role', async () => {
     let routeHandlers;
     let calls = 0;
     const app = { get(path, ...handlers) {
@@ -47,9 +47,11 @@ test('webhook-info requires an authenticated administrator session', async () =>
         return { statusCode, body };
     }
 
-    const manager = await request('manager');
-    assert.equal(manager.statusCode, 403);
-    assert.equal(calls, 0, 'unauthorized request must not call Telegram API');
+    for (const role of ['manager', 'operator', 'warehouse']) {
+        const denied = await request(role);
+        assert.equal(denied.statusCode, 403, role + ' must not read webhook configuration without settings.manage');
+        assert.equal(calls, 0, 'unauthorized request must not call Telegram API');
+    }
 
     const admin = await request('admin');
     assert.equal(admin.statusCode, 200);
