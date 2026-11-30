@@ -116,6 +116,7 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
 
     // Product-image HTTP boundary: authorization, byte validation, S3 failure handling and public redirect policy.
     const originalFetch = global.fetch;
+    const originalStorageSecret = process.env.PRODUCT_IMAGES_S3_SECRET_ACCESS_KEY;
     const storageCalls = [];
     global.fetch = async (url, options = {}) => {
         if (String(url).startsWith('https://autopromoil-product-images-a7bws5.t3.storageapi.dev/')) {
@@ -128,6 +129,8 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
     };
     t.after(() => {
         global.fetch = originalFetch;
+        if (originalStorageSecret === undefined) delete process.env.PRODUCT_IMAGES_S3_SECRET_ACCESS_KEY;
+        else process.env.PRODUCT_IMAGES_S3_SECRET_ACCESS_KEY = originalStorageSecret;
         delete process.env.TEST_PRODUCT_IMAGE_UPLOAD_FAIL;
     });
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
