@@ -1053,4 +1053,5 @@ CRM использует текущие server-side auth/session и DB adapter c
 ### Ограничение остаточной очистки
 
 - Старые ad-hoc сообщения `sendRouteDetails`, которые уже были отправлены до передачи и не имеют сохранённого message ID, нельзя гарантированно удалить задним числом. Новые запросы после transfer больше не раскрывают переданные stops; tracked assignment messages и outbox route sheet удаляются при передаче. Снимки экрана/копии, сохранённые до передачи, технически отозвать невозможно.
+- Outbox удаляет sent/skipped rows старше 14 дней. Для route-sheet widget остаётся `widget_messages` запись, но если исходная outbox row уже purged, delete job по dedup key не сможет восстановить message ID; в таком редком сценарии widget деактивируется, но его старое содержимое может остаться в Telegram. Для fallback plain-text route sheet после purge message ID не хранится отдельно. Courier-scoped DB read всё равно сразу перестаёт возвращать transferred stops.
 - Статус: **CONFIRMED_BOLA — FIXED IN BRANCH, PENDING CI/REVIEW/DEPLOY**. До merge и production deploy исправление не действует в production.
