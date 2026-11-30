@@ -129,7 +129,10 @@ test('вход в админку: cookie, сессии, защита от под
         'all new admin audit rows must use a full purpose-scoped HMAC IP fingerprint');
     assert.ok(audit.filter(a => a.action.startsWith('READ GET')).every(a => a.ip === expectedAuditIp),
         'sensitive read event must retain the matching HMAC IP fingerprint');
-    const auditResponse = await call('/api/admin/audit?limit=100', { cookie });
+    const auditLogin = await login();
+    assert.equal(auditLogin.status, 200);
+    const auditCookie = auditLogin.headers.getSetCookie().find(c => c.startsWith('__Host-admin_session=')).split(';')[0];
+    const auditResponse = await call('/api/admin/audit?limit=100', { cookie: auditCookie });
     assert.equal(auditResponse.status, 200);
     const auditRowsForUi = await auditResponse.json();
     assert.ok(auditRowsForUi.every(a => a.ip === 'legacy' || /^[a-f0-9]{12}$/.test(a.ip)),
