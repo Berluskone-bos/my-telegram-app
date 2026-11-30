@@ -1704,3 +1704,11 @@
 - [ ] Complete AST scan and dynamic SQL/query-wrapper alias review.
 - [x] Protected admin HTTP route/permission matrix closed by PR #348 (285/285 CI); public Telegram-user APIs and every Telegram command/callback remain separate audit scopes.
 - [ ] Dedicated negative assertions for remaining outbox producer paths; keep global IDOR/BOLA audit open until complete.
+
+## 01.12.2026 — единая интерактивная карточка статистики заказов
+- [x] Четыре разрозненные плашки заменены одной адаптивной карточкой с переключателем «Сегодня / Неделя / Месяц / Год».
+- [x] Сохранены действующий API `GET /api/orders/kpi`, серверные расчёты, сравнение с предыдущим сопоставимым отрезком и права `sales.view`; сервер и схема БД не менялись.
+- [x] Добавлен плавный график по часам/дням/месяцам: будущие интервалы не рисуются как нулевые; добавлена анимация числа и появления графика с поддержкой `prefers-reduced-motion`.
+- [x] Сохранены светлая и тёмная темы и фирменная бирюзовая палитра админки.
+- [ ] Проверить CI и адаптивность в браузере на ширине 390 px и на десктопе.
+- [ ] После merge проверить карточку в production админ-панели.
