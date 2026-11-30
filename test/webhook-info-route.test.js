@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { registerWebhookInfoRoute } = require('../bot/webhook-info-route');
 
-test('webhook-info requires an authenticated administrator session', async () => {
+test('webhook-info allows only admin and rejects every non-admin staff role', async () => {
     let routeHandlers;
     let calls = 0;
     const app = { get(path, ...handlers) {
