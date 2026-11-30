@@ -18,7 +18,7 @@ const { requirePermission, requireOrderStatusPermission, hasPermission } = requi
 const { filterOrderListItem, filterOrderDetails } = require('./admin-order-visibility');
 const { filterCouriersForRole, filterRoutesForRole, filterRouteForRole } = require('./admin-dispatch-visibility');
 const { telegramCommandPattern, isPrivateCourierMessage, isPrivateCourierCallback } = require('./courier-chat-guard');
-const { getCourierAccessMessage } = require('./courier-access');
+const { getCourierAccessMessage, isActiveCourier } = require('./courier-access');
 const { validateCourierRegistration, validateCourierVehicleUpdate } = require('./courier-input-validation');
 const { createTelegramStateStore } = require('./telegram-state-store');
 const { createTelegramUpdateInbox } = require('./telegram-update-inbox');
@@ -235,7 +235,7 @@ function generateRouteNumber() {
 // Данные и действия выдаём только активному курьеру (деактивированный теряет доступ сразу)
 async function getActiveCourier(user) {
     const c = await db.getCourierByTelegramId(user.id);
-    return c && c.is_active ? c : null;
+    return isActiveCourier(c) ? c : null;
 }
 
 async function getCourier(user) {
