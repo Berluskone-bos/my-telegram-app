@@ -113,6 +113,10 @@ test('аварийная передача: история первого кур�
     assert.ok(formerCourierView, 'история маршрута остаётся доступной бывшему курьеру');
     assert.deepEqual(formerCourierView.stops.map(s => Number(s.id)), [Number(delivered.id)],
         'из courier-scoped route view исключены все transferred stops');
+    const formerCourierDateRoutes = await db.getRoutesByDateAndCourier(oldRoute.route_date, courierA.id);
+    const formerCourierDateRoute = formerCourierDateRoutes.find(r => Number(r.id) === Number(initial.route.id));
+    assert.deepEqual((formerCourierDateRoute?.stops || []).map(s => Number(s.id)), [Number(delivered.id)],
+        'дневной список курьера тоже не содержит transferred stops');
     const { loadSheet } = require('../bot/route-sheet');
     const formerCourierSheet = await loadSheet(pool, initial.route.id, { expectedCourierId: courierA.id });
     assert.deepEqual(formerCourierSheet.stops.map(s => s.order_number), [delivered.order_number],
