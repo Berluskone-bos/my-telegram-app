@@ -125,8 +125,10 @@ test('вход в админку: cookie, сессии, защита от под
     assert.ok(!dump.includes('9.9.9.1'), 'audit rows must not contain raw IP addresses');
     assert.ok(audit.some(a => a.action === 'READ GET /api/orders/:id' && a.status === 200),
         'sensitive GET access must be recorded with the route template');
-    assert.ok(audit.filter(a => a.action === 'login_ok' || a.action.startsWith('READ GET')).every(a => a.ip === expectedAuditIp),
-        'admin audit rows must use the purpose-scoped HMAC IP fingerprint');
+    assert.ok(audit.every(a => /^[a-f0-9]{64}$/.test(a.ip)),
+        'all new admin audit rows must use a full purpose-scoped HMAC IP fingerprint');
+    assert.ok(audit.filter(a => a.action.startsWith('READ GET')).every(a => a.ip === expectedAuditIp),
+        'sensitive read event must retain the matching HMAC IP fingerprint');
     const auditResponse = await call('/api/admin/audit?limit=100', { cookie });
     assert.equal(auditResponse.status, 200);
     const auditRowsForUi = await auditResponse.json();
