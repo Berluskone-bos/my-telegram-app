@@ -1675,7 +1675,8 @@
 - [x] На transfer деактивируется старый widget, supersede-ятся исходные assignment/route-sheet sends, а outbox ставит зависимые `deleteMessage` jobs для уже отправленных старому курьеру карточек и маршрутного листа.
 - [x] Добавлена безопасная outbox-ссылка `editOutboxMessage`: ID сообщения разрешается только по `bot + dedup_key + status='sent'`, а не из пользовательского payload.
 - [x] Добавлены regression assertions в `test/route-transfer.pg.test.js` и `test/outbox.pg.test.js`.
-- [ ] Дождаться CI PR и проверить все тесты; затем merge и отдельная проверка Railway deployment/runtime.
-- [ ] После deploy проверить вручную: передать активный маршрут A→B; убедиться, что A не видит переданные адреса в старой кнопке/маршрутном листе, а B получает маршрут и может завершить сверку/доставку.
+- [x] PR #332 merged: `fcc32b119c3fd6c481e4939b4de0feb00fca8a62`; GitHub test/build/deploy checks SUCCESS.
+- [x] Railway production deployment `ced4bad5-d50d-4e9a-827e-9406082583e6` SUCCESS; `gulf-bot` online 1/1, PostgreSQL online, no pending work or active warnings/criticals; runtime log contains `БОТ ГОТОВ`.
+- [ ] Manual production smoke test: передать тестовый маршрут A→B; убедиться, что A не видит переданные адреса через старые кнопки/маршрутный лист, а B получает stops и может завершить доставку. Использовать только тестовые данные.
 - [ ] Учесть ограничение: ранее отправленные ad-hoc `sendRouteDetails` сообщения без сохранённого message ID и пользовательские копии нельзя гарантированно отозвать.
 - [ ] Отдельно решить долгосрочное хранение route-sheet message references: outbox purges sent rows after 14 days; widget деактивируется, но старый widget/fallback message старше retention может остаться в истории.
