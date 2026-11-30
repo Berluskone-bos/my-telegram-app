@@ -1,7 +1,7 @@
 'use strict';
 
 const WAREHOUSE_PRODUCT_FIELDS = Object.freeze([
-    'id', 'brand', 'category', 'name', 'sku', 'volume',
+    'id', 'brand', 'category', 'name', 'sku', 'volume', 'image',
     'stock', 'min_stock', 'active', 'coming_soon'
 ]);
 
