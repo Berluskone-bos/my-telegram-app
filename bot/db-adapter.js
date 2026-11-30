@@ -418,7 +418,7 @@ class DBAdapter {
             SELECT dr.*,
                    COALESCE(
                        json_agg(rs.* ORDER BY rs.stop_number)
-                       FILTER (WHERE rs.id IS NOT NULL),
+                       FILTER (WHERE rs.id IS NOT NULL AND rs.status <> 'transferred'),
                        '[]'::json
                    ) AS stops
             FROM delivery_routes dr
