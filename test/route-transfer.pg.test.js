@@ -52,10 +52,16 @@ test('аварийная передача: история первого кур�
     };
     const orders = [await makeOrder('1'), await makeOrder('2'), await makeOrder('3')];
     const queueMessages = [];
-    const queue = { notify: async (bot, chat, text, options = {}) => {
-        queueMessages.push({ bot, chat: String(chat), text, options });
-        return true;
-    } };
+    const queue = {
+        notify: async (bot, chat, text, options = {}) => {
+            queueMessages.push({ bot, chat: String(chat), text, options });
+            return true;
+        },
+        supersede: async (key) => { queueMessages.push({ type: 'supersede', key }); return true; },
+        deleteMessageByStop: async (stopId, options) => { queueMessages.push({ type: 'delete-stop', stopId, options }); return true; },
+        deleteMessageByOutbox: async (originalKey, options) => { queueMessages.push({ type: 'delete-outbox', originalKey, options }); return true; },
+        deactivateWidget: async (kind, ref) => { queueMessages.push({ type: 'deactivate-widget', kind, ref }); return true; }
+    };
     const planner = { planRoute: async ({ stops }) => ({ ordered: [...stops].reverse(), unplaced: [], source: 'estimate', totalMin: 0 }) };
     const svc = createRouteService({ db, queue, planner, env: { SERVICE_MINUTES: '5' }, now: () => new Date('2026-11-23T10:00:00Z') });
 
@@ -101,6 +107,22 @@ test('аварийная передача: история первого кур�
     const oldRemaining = oldRoute.stops.filter(s => s.status === 'transferred');
     assert.equal(oldRemaining.length, 2);
     assert.ok(oldRemaining.every(s => s.transferred_to_stop_id), 'сохраняется связь старых и новых остановок');
+
+    // Бывший курьер больше не получает персональные данные остановок, переданных новому курьеру.
+    const formerCourierView = await db.getRouteByIdForCourier(initial.route.id, courierA.id);
+    assert.ok(formerCourierView, 'история маршрута остаётся доступной бывшему курьеру');
+    assert.deepEqual(formerCourierView.stops.map(s => Number(s.id)), [Number(delivered.id)],
+        'из courier-scoped route view исключены все transferred stops');
+    const { loadSheet } = require('../bot/route-sheet');
+    const formerCourierSheet = await loadSheet(pool, initial.route.id, { expectedCourierId: courierA.id });
+    assert.deepEqual(formerCourierSheet.stops.map(s => s.order_number), [delivered.order_number],
+        'маршрутный лист бывшего курьера не содержит переданные заказы');
+    assert.ok(queueMessages.some(m => m.type === 'delete-stop' && oldRemaining.some(s => Number(s.id) === Number(m.stopId))),
+        'для каждого переданного заказа ставится удаление старого сообщения');
+    assert.ok(queueMessages.some(m => m.type === 'delete-outbox' && m.originalKey === `route-sheet:${initial.route.id}`),
+        'старый маршрутный лист ставится на удаление');
+    assert.ok(queueMessages.some(m => m.type === 'deactivate-widget' && m.kind === 'route' && Number(m.ref) === Number(initial.route.id)),
+        'старый виджет маршрута деактивируется');
     assert.equal(newRoute.status, 'assigned');
     assert.equal(newRoute.handoff_required, true, 'новый переданный маршрут требует сверки');
     assert.equal(Number(newRoute.courier_id), Number(courierB.id));
@@ -158,6 +180,10 @@ test('аварийная передача: история первого кур�
     const middleRoute = await db.getRouteById(newRoute.id);
     const finalRoute = await db.getRouteById(secondTransfer.route.id);
     assert.equal(middleRoute.status, 'transferred');
+    const formerSecondCourierView = await db.getRouteByIdForCourier(newRoute.id, courierB.id);
+    assert.deepEqual(formerSecondCourierView.stops, [], 'после повторной передачи второй курьер теряет доступ к остановкам');
+    const formerSecondCourierSheet = await loadSheet(pool, newRoute.id, { expectedCourierId: courierB.id });
+    assert.deepEqual(formerSecondCourierSheet.stops, [], 'повторно переданный маршрутный лист больше не раскрывает адреса');
     assert.equal(Number(finalRoute.transferred_from_route_id), Number(middleRoute.id));
     assert.equal(Number(finalRoute.courier_id), Number(courierC.id));
     assert.equal(finalRoute.stops.length, 2);
