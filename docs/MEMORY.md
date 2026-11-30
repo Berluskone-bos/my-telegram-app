@@ -1412,3 +1412,14 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Photo handler использует `getActiveCourier`; до hardening helper проверял только `is_active`, в отличие от общей policy, которая также учитывает `archived_at`.
 - Введён общий `isActiveCourier(courier)`: `is_active === true` и `archived_at` отсутствует. `getCourierAccessMessage` и photo handler используют единое правило.
 - Добавлен regression test на противоречивую запись с `is_active=true` и заполненным `archived_at`. Это защитная согласованность; штатный `archiveCourier` и так атомарно выключает и архивирует запись.
+
+
+## 30.11.2026 — утверждено направление CRM Автопромойл
+
+- Владелец выбрал **единую CRM для всего бизнеса**, приоритет — все направления одновременно: розница B2C, опт B2B, клиентская база, лиды/сделки, повторные продажи, задачи, коммерческие предложения и аналитика.
+- CRM развивается внутри текущего Telegram Mini App/admin panel/backend/Railway PostgreSQL. Не создавать отдельную CRM-систему, БД, auth или дубли каталога/заказов/склада/календаря.
+- Полное ТЗ: docs/CRM_SPEC.md. Связанные документы: docs/ARCHITECTURE.md, docs/API_DB_SECURITY_INVENTORY.md, docs/PERSONAL_DATA.md.
+- **Жёсткий gate:** сначала завершить IDOR/BOLA-аудит существующего приложения и получить подтверждение владельца. Только затем переходить к фактической CRM schema/API/RBAC/ERD и реализации.
+- До gate запрещены CRM migrations/API/UI, изменения production DB/RBAC и массовый импорт ПДн. Документы фиксируют проектное намерение, не существующую функциональность.
+- Существующие границы доступа сохраняются: operator order financial fields policy не означает доступ к CRM/customer base; warehouse остаётся без финансовых полей; новые CRM permissions требуют отдельного решения.
+- Privacy gate: текущая документация указывает Railway backend/PostgreSQL region sfo (США); перед массовой обработкой ПДн российских клиентов определить правовое основание, локализацию, трансграничную передачу, retention и меры 152-ФЗ.
