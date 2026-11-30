@@ -84,8 +84,9 @@ test('рабочий календарь: задачи видны назначе�
     const operator = await createEmployee('operator', 1);
     const warehouse = await createEmployee('warehouse', 2);
 
-    const now = new Date();
-    const dueAt = new Date(now.getTime() + 2 * 3600_000).toISOString();
+    const month = (await pool.query("SELECT TO_CHAR(NOW() AT TIME ZONE 'Europe/Moscow', 'YYYY-MM') AS month")).rows[0].month;
+    // Keep fixtures inside the selected calendar month; now+2h can cross month-end in CI.
+    const dueAt = new Date(`${month}-15T12:00:00+03:00`).toISOString();
     async function createItem(cookie, payload) {
         const response = await request('/api/admin/workspace/items', cookie, {
             method: 'POST', body: JSON.stringify(payload)
@@ -125,7 +126,6 @@ test('рабочий календарь: задачи видны назначе�
     });
     orderId = createdOrder.id;
 
-    const month = (await pool.query("SELECT TO_CHAR(NOW() AT TIME ZONE 'Europe/Moscow', 'YYYY-MM') AS month")).rows[0].month;
     const path = '/api/admin/workspace/calendar?month=' + month;
     const operatorCalendar = await request(path, operator.cookie);
     assert.equal(operatorCalendar.status, 200);
