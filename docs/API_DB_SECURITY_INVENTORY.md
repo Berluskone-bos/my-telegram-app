@@ -1074,3 +1074,9 @@ CRM использует текущие server-side auth/session и DB adapter c
 - PR #338 merged as `6affa70c563230f383dffcdf8f68f9e938e72efa`. `test/main-telegram-handler-security.pg.test.js` now supplies spoofed `userId` and `chat_id` in Web App JSON and asserts the durable `order-client:<id>` row targets the actual private Telegram sender, while `order-admin:<id>` targets server-side `ADMIN_CHAT_ID`. CI test job SUCCESS.
 - Existing coverage remains in `test/outbox.pg.test.js` (dedupe/dependencies/retry/delete references), `test/widgets.pg.test.js` (tracker ownership/rating), `test/route-service.pg.test.js`, `test/cancel-flow.pg.test.js`, and courier handler security tests.
 - Status: **STATIC_REVIEWED + TESTED for new-order recipient binding and existing tracker/courier/cancel paths**. No confirmed outbox recipient BOLA found in the reviewed producers. This does not close the full DB adapter caller map or all producer-specific negative-test work.
+## 36. 30.11.2026 — admin API role matrix expansion
+
+- PR #340 merged as `17ae694d7ac98e12f7aa17f694e29a5ffbee4c83`; PostgreSQL-backed role-matrix test job SUCCESS (285 tests passed, 0 failed).
+- Added role checks for settings-only reads `/api/zones`, `/api/map-links`, `/api/oil/usage`, and `/api/geocode` (admin reaches endpoint validation/result; manager/operator/warehouse are denied); added real-object-ID denial tests for `DELETE /api/products/:id` and `POST /api/admin/couriers/:id/reactivate`.
+- These checks complement the existing central matrix for orders, customers, sales analytics, routes, dispatch, couriers, stock, approvals, staff, audit, system status, product images and outbox retry.
+- Status: **ROLE_MATRIX_EXPANDED**. Do not mark the entire admin API matrix complete until all route declarations (including login/logout, remaining courier lifecycle and any newly added routes) are explicitly mapped to an expected role/status and covered by tests.
