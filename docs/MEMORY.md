@@ -1423,3 +1423,10 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - До gate запрещены CRM migrations/API/UI, изменения production DB/RBAC и массовый импорт ПДн. Документы фиксируют проектное намерение, не существующую функциональность.
 - Существующие границы доступа сохраняются: operator order financial fields policy не означает доступ к CRM/customer base; warehouse остаётся без финансовых полей; новые CRM permissions требуют отдельного решения.
 - Privacy gate: текущая документация указывает Railway backend/PostgreSQL region sfo (США); перед массовой обработкой ПДн российских клиентов определить правовое основание, локализацию, трансграничную передачу, retention и меры 152-ФЗ.
+
+
+## 30.11.2026 — Telegram admin callback context hardening
+
+- Main bot order-cancel callback now authorizes only the configured `ADMIN_CHAT_ID` sender when the callback message is in that sender's own private chat (`chat.type=private`, `chat.id=from.id`).
+- PR #343 merged (`162128bbfa515d5c80c000742d594396cc90bccf`), CI passed 285/285, Railway production deployment `3bdbecec-85e6-4b1a-b1c8-e2cc85bbb4d8` SUCCESS; `gulf-bot` and PostgreSQL online, pendingWork empty, runtime logs `БОТ ГОТОВ`.
+- This is defense-in-depth, not a confirmed IDOR finding. Do not treat it as completion of the full IDOR/BOLA audit; remaining DB adapter caller map, API route matrix, outbox producer-specific tests and manual route-transfer smoke test are still open.
