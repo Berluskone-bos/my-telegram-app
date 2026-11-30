@@ -51,7 +51,7 @@ test('история заказов клиента: только свои зак
     assert.equal((await api('/api/orders/my', { as: U1.replace(/hash=[0-9a-f]+/, 'hash=' + '0'.repeat(64)) })).status, 401);
 
     // свои заказы, новые сверху, без телефона и комментария
-    const r1 = await (await api('/api/orders/my', { as: U1 })).json();
+    const r1 = await (await api('/api/orders/my?userId=222', { as: U1 })).json();
     assert.equal(r1.success, true);
     assert.deepEqual(r1.orders.map(o => o.orderNumber), ['AP-h2', 'AP-h1']);
     assert.equal(r1.orders[0].items[0].qty, 2);
@@ -63,7 +63,7 @@ test('история заказов клиента: только свои зак
     assert.deepEqual(r2.orders.map(o => o.orderNumber), ['AP-h3']);
 
     // скрытие: завершённый скрывается, активный и чужой — нет
-    const hideResponse = await api('/api/orders/my/hide', { method: 'POST', as: U1, body: { orderNumbers: ['AP-h1', 'AP-h2', 'AP-h3'] } });
+    const hideResponse = await api('/api/orders/my/hide', { method: 'POST', as: U1, body: { userId: 222, orderNumbers: ['AP-h1', 'AP-h2', 'AP-h3'] } });
     assert.equal(hideResponse.headers.get('cache-control'), 'no-store', 'ответ с данными истории не должен кэшироваться');
     const h = await hideResponse.json();
     assert.deepEqual(h.hidden, ['AP-h1']);
