@@ -20,6 +20,7 @@ const userError = (msg, status = 400) => Object.assign(new Error(msg), { user: t
 
 const { buildSystems } = require('./oil-systems');
 const crypto = require('crypto');
+const { reserveDailyRequest } = require('./partsapi-protection');
 
 const keyFor = m => process.env['PARTSAPI_KEY_' + m.toUpperCase()];
 
@@ -45,7 +46,11 @@ function requireKey(m) {
   if (!k) throw new Error('Не задана переменная PARTSAPI_KEY_' + m.toUpperCase());
   return k;
 }
-const DAILY_LIMIT = Number(process.env.PARTSAPI_DAILY_LIMIT || 45);
+const configuredDailyLimit = Number(process.env.PARTSAPI_DAILY_LIMIT || 45);
+const DAILY_LIMIT = Number.isSafeInteger(configuredDailyLimit) && configuredDailyLimit > 0 ? configuredDailyLimit : 45;
+if (process.env.PARTSAPI_DAILY_LIMIT && DAILY_LIMIT !== configuredDailyLimit) {
+  console.warn('[PartsAPI] Некорректный PARTSAPI_DAILY_LIMIT; используется безопасное значение 45');
+}
 
 // Сколько дней хранить ответ. Справочники и VIN почти не меняются.
 const TTL_DAYS = { getMakes: 90, getModels: 90, getCars: 90, toMakes: 90, toModels: 90, toTypes: 90, VINdecode: 365, GetFillVolumes: 180, toDopusk: 180 };
@@ -69,19 +74,18 @@ async function cachedApi(pool, method, params = {}, ttlDays = TTL_DAYS[method] |
 
   if (inflight.has(cacheKey)) return inflight.get(cacheKey);
   const job = (async () => {
-    // Защитный лимит: не даём приложению выжечь суточный лимит ключа
-    const used = await pool.query(
-      "SELECT COUNT(*)::int AS n FROM api_request_log WHERE method = $1 AND created_at > date_trunc('day', NOW())", [method]);
-    if (used.rows[0].n >= DAILY_LIMIT) {
-      console.warn(`[PartsAPI] суточный лимит ${method} исчерпан`);
-      throw userError('Подбор по этой машине сейчас недоступен. Напишите нам — подберём вручную.', 503);
-    }
     let data;
     try {
       const url = 'https://api.partsapi.ru?' + new URLSearchParams({ method, key: requireKey(method), ...Object.fromEntries(clean) });
-      // PartsAPI иногда обрывает соединение (SSL EOF) или отвечает 5xx: до 3 попыток с паузой
+      // Каждая фактическая попытка резервирует единицу бюджета атомарно в PostgreSQL.
+      // Это учитывает и повторы после сетевых ошибок/5xx, и параллельные экземпляры приложения.
       let res, lastErr;
       for (let attempt = 1; attempt <= 3; attempt++) {
+        const reserved = await reserveDailyRequest(pool, method, DAILY_LIMIT);
+        if (!reserved) {
+          console.warn(`[PartsAPI] суточный лимит ${method} исчерпан`);
+          throw userError('Подбор по этой машине сейчас недоступен. Напишите нам — подберём вручную.', 503);
+        }
         try {
           res = await fetch(url, { signal: AbortSignal.timeout(25000) });
           if (res.status < 500) break;
@@ -94,7 +98,8 @@ async function cachedApi(pool, method, params = {}, ttlDays = TTL_DAYS[method] |
       data = await res.json();
       await pool.query('INSERT INTO api_request_log (method, ok) VALUES ($1, true)', [method]);
     } catch (e) {
-      await pool.query('INSERT INTO api_request_log (method, ok, error) VALUES ($1, false, $2)', [method, e.message]);
+      await pool.query('INSERT INTO api_request_log (method, ok, error) VALUES ($1, false, $2)', [method, String(e.message).slice(0, 500)]);
+      if (e.user) throw e;
       throw new Error(`${method}: ${e.message}`); // ошибки в кэш НЕ пишем
     }
     const empty = isEmptyResponse(method, data);
@@ -251,7 +256,7 @@ async function diagnose(pool, id, fillRows, apprRows, itemRows) {
 
 async function requestsToday(pool) {
   const r = await pool.query(
-    "SELECT method, COUNT(*)::int AS n FROM api_request_log WHERE created_at > date_trunc('day', NOW()) GROUP BY method ORDER BY method");
+    'SELECT method, request_count::int AS n FROM partsapi_daily_usage WHERE usage_date = CURRENT_DATE ORDER BY method');
   return r.rows;
 }
 
