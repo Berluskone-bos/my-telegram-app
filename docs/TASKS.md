@@ -1605,3 +1605,11 @@
 - [x] Railway deployment ecd72b3d-84b8-4dad-948c-609d5000c2cd SUCCESS; runtime logs confirmed БОТ ГОТОВ.
 - [x] GitHub Pages deployment 46368242852 SUCCESS.
 - [ ] Production smoke test: administrator opens audit log, verifies read events appear, and IP column shows only a short fingerprint.
+
+
+## 30.11.2026 — approved operator order financial visibility
+- [x] Owner confirmed operator retains order total, per-item prices, and payment method in order list/detail even without `sales.view`.
+- [x] Keep `user_id`, `user_name`, and `payment_status` hidden from operator; warehouse monetary fields and line prices remain hidden.
+- [x] Sales analytics and financial aggregates guarded by `sales.view` remain restricted; this policy does not widen those endpoints.
+- [x] Strengthen authenticated PostgreSQL API regression test for operator order total, payment method, item price, and hidden payment status.
+- [ ] Verify CI, review, merge, and confirm the test-only change requires no Railway deployment.

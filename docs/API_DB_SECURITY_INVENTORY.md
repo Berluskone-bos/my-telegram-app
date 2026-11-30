@@ -806,6 +806,14 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - Existing checks for foreign task updates and employee calendar creation remain.
 - CI run `46302738807` SUCCESS. PR #311 merged; no application code changed, so no deployment was required.
 
+## 22A. Approved operator order financial visibility policy (owner decision, 30.11.2026)
+
+- Operator keeps read access to order financial details in `GET /api/orders` and `GET /api/orders/:id`: order total, individual item prices, and payment method.
+- This is intentional even though the operator role does not include `sales.view`. The scope is order processing, not access to sales analytics.
+- Operator still does not receive `user_id`, `user_name`, or `payment_status`. Warehouse remains excluded from monetary fields and item prices.
+- Sales analytics endpoints (`/api/orders/stats`, `/api/orders/kpi`, `/api/analytics/shop`) and financial aggregates guarded by `sales.view` remain restricted to authorized roles. This decision does not widen those permissions or grant dashboard financial aggregates.
+- Existing unit tests in `test/admin-order-visibility.test.js` already assert operator total, payment method, and line price. `test/admin-api-rbac.pg.test.js` now additionally verifies total, payment method, and line price over the authenticated HTTP detail endpoint, while confirming `payment_status` remains hidden.
+
 ## 22. Approved operator stock visibility policy (PR #313 — merged)
 
 - Owner decision (29.11.2026): operator may read aggregated `stockMovements` / `qtyIn` / `qtyOut` through `workspace.view`, even without `inventory.view`.

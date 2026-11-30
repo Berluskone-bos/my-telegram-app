@@ -1399,3 +1399,10 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - PR #323 merged (77def6cc4aa832f012f5118446ab6c93ed53e8a1); PR CI 46367872852 SUCCESS; main CI 46368081173 SUCCESS.
 - Railway deployment ecd72b3d-84b8-4dad-948c-609d5000c2cd SUCCESS; runtime logs confirmed БОТ ГОТОВ; GitHub Pages deployment 46368242852 SUCCESS.
 - Production smoke test of the audit UI under an administrator account remains to be performed by the owner.
+
+
+## 30.11.2026 — operator order financial visibility policy
+- Owner decision: operator keeps order total, per-item prices, and payment method in order list/detail even without `sales.view`.
+- Operator still does not receive `user_id`, `user_name`, or `payment_status`; warehouse continues to receive no monetary fields or line prices.
+- Sales analytics and financial aggregates protected by `sales.view` remain restricted. Do not generalize order-detail access into global sales analytics access.
+- Authenticated PostgreSQL API regression test now explicitly verifies operator total/payment/line price and hidden payment status. CI pending.
