@@ -526,7 +526,7 @@
 - `getRouteById`: проверенные callsites — admin transfer/optimize endpoints под `verifyAdmin` + permission; courier handoff callback вызывает метод только после успешного `confirmRouteHandoff`, который проверяет expectedCourierId и route ownership. В проверенных callsites не найдено прямого неограниченного чтения маршрута курьером, но сам метод остаётся unscoped helper.
 - `getProductById`: проверенный public order flow использует запись только внутри server-side validateOrder для чтения price/name/volume и формирует cleanItems; raw DB row не отправляется клиенту. Не использовать этот метод напрямую в public JSON response.
 - `getCouriers`: `/api/admin/couriers` явно исключает activation_token и Telegram ID; `/api/couriers` и route responses проходят role filters. Остаётся проверить assertions для всех ролей и внутренних consumers.
-- `getCourierByTelegramId`: DB method возвращает неактивные/архивные записи; route-scoped SQL и `requireActiveCourier`/getCourierAccessMessage проверяют доступ в разных ветках. Полный отрицательный тест на archived + is_active edge case ещё нужен.
+- `getCourierByTelegramId`: DB method возвращает неактивные/архивные записи; оба runtime callsite проверяют активность: `getActiveCourier` использует общий `isActiveCourier` (is_active=true и archived_at IS NULL), а `requireActiveCourier` — `getCourierAccessMessage`. Добавлен regression test для противоречивой записи `is_active=true + archived_at IS NOT NULL`. Статус: TESTED для этого edge case; сам DB helper по-прежнему намеренно возвращает архивную запись для /start/reactivation flow.
 
 
 ## 14. Прямые SQL-операции вне DB adapter — первый проход
@@ -905,3 +905,10 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - `GET /api/admin/audit` возвращает только 12 первых символов HMAC; исторические значения не в формате 64-hex маскируются как `legacy`.
 - Исторические открытые IP в БД не переписываются этой задачей; остаются в пределах действующего retention (sessions cleanup; admin_audit 365 days).
 - Regression tests проверяют sensitive GET audit event, HMAC IP, отсутствие raw IP/User-Agent и маскирование API output. PR #323 merged (`77def6cc4aa832f012f5118446ab6c93ed53e8a1`); PR CI run `46367872852` SUCCESS; main CI run `46368081173` SUCCESS; Railway deployment `ecd72b3d-84b8-4dad-948c-609d5000c2cd` SUCCESS; runtime logs подтвердили `БОТ ГОТОВ`; GitHub Pages run `46368242852` SUCCESS. Требуется ручной production smoke test журнала под администратором.
+
+
+## 22B. Курьерский photo handler: согласование active/archive predicate (30.11.2026)
+
+- `getActiveCourier` используется photo handler и ранее проверял только `is_active`; общая access policy также запрещает архивные записи.
+- Введён общий `isActiveCourier`: доступ разрешён только при `is_active=true` и `archived_at IS NULL`; photo handler использует тот же helper.
+- Добавлен regression test для противоречивого состояния `is_active=true` при заполненном `archived_at`. Это defensive hardening; штатный `archiveCourier` уже атомарно устанавливает оба поля.

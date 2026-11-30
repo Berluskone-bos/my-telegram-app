@@ -1406,3 +1406,9 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 - Operator still does not receive `user_id`, `user_name`, or `payment_status`; warehouse continues to receive no monetary fields or line prices.
 - Sales analytics and financial aggregates protected by `sales.view` remain restricted. Do not generalize order-detail access into global sales analytics access.
 - Authenticated PostgreSQL API regression test explicitly verifies operator total/payment/line price and hidden payment status. PR #325 merged (`0776ea8e5ace1dd43a47aeefd20d305a7f314130`); CI run `46369315845` SUCCESS. Test/docs-only; no Railway deployment required.
+
+
+## 30.11.2026 — courier active/archive predicate hardening
+- Photo handler использует `getActiveCourier`; до hardening helper проверял только `is_active`, в отличие от общей policy, которая также учитывает `archived_at`.
+- Введён общий `isActiveCourier(courier)`: `is_active === true` и `archived_at` отсутствует. `getCourierAccessMessage` и photo handler используют единое правило.
+- Добавлен regression test на противоречивую запись с `is_active=true` и заполненным `archived_at`. Это защитная согласованность; штатный `archiveCourier` и так атомарно выключает и архивирует запись.
