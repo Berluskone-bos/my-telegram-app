@@ -117,7 +117,7 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
         try {
             const [orders, stock, items] = await Promise.all([
                 pool.query(
-                    `SELECT TO_CHAR((o.created_at AT TIME ZONE 'Europe/Moscow')::date, 'YYYY-MM-DD') AS day,
+                    `SELECT TO_CHAR(((o.created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Europe/Moscow')::date, 'YYYY-MM-DD') AS day,
                             COUNT(*)::int AS orders,
                             COUNT(*) FILTER (WHERE o.status = 'NEW')::int AS new_orders,
                             COUNT(*) FILTER (WHERE o.status = 'SHIPPING')::int AS shipping,
@@ -125,19 +125,19 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
                             COUNT(*) FILTER (WHERE o.status = 'CANCELLED')::int AS cancelled,
                             COALESCE(SUM(o.total) FILTER (WHERE o.status <> 'CANCELLED'), 0)::float8 AS revenue
                        FROM orders o
-                      WHERE (o.created_at AT TIME ZONE 'Europe/Moscow')::date BETWEEN $1::date AND $2::date
+                      WHERE ((o.created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Europe/Moscow')::date BETWEEN $1::date AND $2::date
                       GROUP BY 1 ORDER BY 1`,
                     [from, to]
                 ),
                 pool.query(
-                    `SELECT TO_CHAR((created_at AT TIME ZONE 'Europe/Moscow')::date, 'YYYY-MM-DD') AS day,
+                    `SELECT TO_CHAR(((created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Europe/Moscow')::date, 'YYYY-MM-DD') AS day,
                             COUNT(*)::int AS movements,
                             COUNT(*) FILTER (WHERE qty_delta < 0)::int AS "outMovements",
                             COUNT(*) FILTER (WHERE qty_delta > 0)::int AS "inMovements",
                             COALESCE(SUM(-qty_delta) FILTER (WHERE qty_delta < 0), 0)::int AS "qtyOut",
                             COALESCE(SUM(qty_delta) FILTER (WHERE qty_delta > 0), 0)::int AS "qtyIn"
                        FROM stock_movements
-                      WHERE (created_at AT TIME ZONE 'Europe/Moscow')::date BETWEEN $1::date AND $2::date
+                      WHERE ((created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Europe/Moscow')::date BETWEEN $1::date AND $2::date
                       GROUP BY 1 ORDER BY 1`,
                     [from, to]
                 ),
