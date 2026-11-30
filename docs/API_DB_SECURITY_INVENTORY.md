@@ -817,8 +817,7 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 
 ### Confirmed behavior
 
-- Public routes: `GET /api/oil/by-vin`, `/makes`, `/models`, `/cars`, and `/by-car`; each is protected by the shared in-process `rateLimit(30, 60_000)` middleware.
-- The limiter is keyed by `req.ip`, has a bounded in-memory map, and is not shared between processes/replicas or preserved across restarts.
+- Public routes: `GET /api/oil/by-vin`, `/makes`, `/models`, `/cars`, and `/by-car`; these use a PostgreSQL fixed-window limiter (30/60s/IP, shared across replicas). The broader API limiter and route-level policy migration are documented in section 24.
 - PartsAPI calls are cached in PostgreSQL. `VINdecode` responses have a configured cache TTL of 365 days; cache hits avoid another paid external request.
 - The VIN is necessarily sent to PartsAPI in the HTTPS query string. The provider's own retention/logging policy and its jurisdiction are not established by this code review.
 - Before this change, the raw VIN was also embedded in the local `api_cache.cache_key`, unnecessarily exposing it to database readers, backups, and diagnostics.
@@ -842,3 +841,23 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - Добавлены PostgreSQL-тесты на общий лимит двух независимых middleware-экземпляров, 429/Retry-After, отсутствие открытого IP, конкурентное превышение дневного бюджета, новый день и cache hit.
 - Область действия ограничена публичными маршрутами `/api/oil/*`; это не завершает задачу общего лимитера для всех API и не меняет process-local middleware остальных маршрутов.
 - Ограничение: два разных процесса всё ещё могут одновременно пройти cache miss для одного и того же cache key и сделать повторный платный вызов; атомарный бюджет не даст превысить квоту, но распределённый single-flight для одинаковых cache misses остаётся отдельным улучшением.
+
+
+## 24. Общие лимиты API между экземплярами (PR in progress)
+
+### Изменения
+
+- Process-local `rateBuckets: Map` удалён из `bot/bot.js`. Существующие вызовы `rateLimit(max, windowMs)` теперь используют `createApiRateLimit` и PostgreSQL-таблицу `api_rate_limits`.
+- Для каждого HTTP-метода и шаблона Express route создаётся стабильный scope с SHA-256-идентификатором. В scope не включается конкретный URL с параметрами (например, реальный ID заказа); разные route patterns сохраняют независимые пороги.
+- Существующие route-level thresholds сохранены: профиль GET 60/мин, профиль PUT 20/мин, каталог 120/мин, создание заказа 20/мин, история заказов GET 30/мин, скрытие истории POST 20/мин, бонусы/лояльность 60/мин, проверка реферального кода 30/мин, публичный oil API 30/мин.
+- Добавлен общий потолок `600 запросов за 60 секунд на IP` для всех `/api/*`, включая admin и courier endpoints, у которых ранее не было отдельного rate-limit middleware. Он применяется до JSON parsing и до обработчиков; CORS preflight OPTIONS завершает обработку до лимитера и не расходует квоту.
+- Все счётчики общие между Railway replicas. IP в `api_rate_limits` хранится как HMAC-SHA-256 с существующим `BOT_TOKEN`, исходный IP в таблицу лимитера не записывается.
+- Оба уровня работают fail-closed: при недоступности PostgreSQL запрос завершается 503 с `retry: true`, а не проходит без ограничения. Это сохраняет клиентский контракт повторной отправки заказа при временном отказе базы.
+- Отдельная защита неудачных попыток входа в админку (`admin_login_attempts`) не заменялась и продолжает выполнять свою задачу.
+
+### Тесты и ограничения
+
+- PostgreSQL tests проверяют общий лимит двух независимых фабрик/экземпляров, независимость route scopes, общий ceiling, 429/Retry-After и отсутствие открытого IP.
+- Глобальный ceiling — дополнительная защита от всплеска запросов, а не замена аутентификации и RBAC. Более строгие per-route лимиты остаются обязательными для чувствительных публичных операций.
+- Rate limit использует IP, определяемый Express `trust proxy = 1`; корректность доверенной цепочки прокси Railway остаётся инфраструктурным условием. Нельзя расширять trust proxy до произвольных клиентских заголовков.
+- Дедупликация повторных заказов `recentOrders` в памяти процесса не входит в эту задачу и остаётся отдельным reliability follow-up.

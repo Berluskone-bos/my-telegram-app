@@ -1374,3 +1374,6 @@ PR #119 заменил `setTimeout(..., 3000)` на запись в PostgreSQL o
 
 
 - **30.11.2026 — PartsAPI distributed protection (PR #315 merged and deployed).** В `main` добавлены PostgreSQL-таблицы `api_rate_limits` (IP HMAC, 30/мин для публичного oil API) и `partsapi_daily_usage` (атомарный бюджет по методу/дню с переносом текущего дневного usage при миграции). Cache hit не резервирует квоту; каждая фактическая внешняя попытка, включая retry, резервирует единицу. PostgreSQL concurrency-тесты прошли. PR #315 merged (`bb86de4cada2abbabc0f9a248637f6bf18208fbd`), CI run `46358666443` SUCCESS, Railway deployment `515a0337-438b-49e3-ac1c-7118bec3d827` SUCCESS. Область не распространяется на все остальные API; distributed single-flight для одновременного cache miss разных процессов оставлен как отдельное улучшение.
+
+
+- **30.11.2026 — Global API rate limiting (PR in progress).** Branch `security/global-api-rate-limits`: заменён process-local `Map` rate limiter на route-pattern-scoped PostgreSQL лимитеры для всех существующих `rateLimit(max, windowMs)` вызовов. Добавлен общий fail-closed потолок 600 запросов/мин/IP на все `/api/*` маршруты до JSON parsing; CORS OPTIONS исключён. Существующие пороги на профиле/каталоге/заказах/истории/бонусах/рефералах сохранены. Отдельная защита admin login не заменялась. CI и deployment пока не подтверждены.

@@ -185,34 +185,12 @@ function verifyInitData(initData, botToken) {
     return verifyInitDataCore(initData, botToken, { ttlSec: INIT_DATA_TTL_SEC });
 }
 
-// ─── Rate limit ───
-const rateBuckets = new Map();
-function rateLimit(max, windowMs) {
-    return (req, res, next) => {
-        const ip = req.ip || req.socket?.remoteAddress || 'unknown';
-        const now = Date.now();
-        let bucket = rateBuckets.get(ip);
-        if (!bucket || now > bucket.resetAt) {
-            // Ограничиваем размер Map, чтобы запросы с большого числа IP не раздували память процесса.
-            if (!bucket && rateBuckets.size >= 10_000) {
-                const oldestIp = rateBuckets.keys().next().value;
-                if (oldestIp !== undefined) rateBuckets.delete(oldestIp);
-            }
-            bucket = { count: 0, resetAt: now + windowMs };
-            rateBuckets.set(ip, bucket);
-        }
-        bucket.count++;
-        if (bucket.count > max) {
-            res.set('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
-            return res.status(429).json({ success: false, error: 'Too many requests' });
-        }
-        next();
-    };
-}
-setInterval(() => {
-    const now = Date.now();
-    for (const [k, v] of rateBuckets) if (now > v.resetAt) rateBuckets.delete(k);
-}, 60_000).unref();
+// ─── Shared PostgreSQL API rate limits ───
+// Existing per-route thresholds are preserved, but counters now span all Railway replicas.
+const { createApiRateLimit, createPostgresRateLimit } = require('./partsapi-protection');
+const apiPool = require('./db').pool;
+const rateLimit = createApiRateLimit(apiPool, token);
+const globalApiRateLimit = createPostgresRateLimit(apiPool, 600, 60_000, token, 'api-global');
 
 // ─── Дедупликация повторных заказов (в памяти процесса; при нескольких экземплярах нужен общий кэш) ───
 const recentOrders = new Map();
@@ -825,6 +803,12 @@ app.use((req, res, next) => {
     next();
 });
 
+// Apply the shared API ceiling before JSON parsing and route handlers.
+// CORS preflight has already returned above and does not consume the API request budget.
+// Shared safety ceiling for every /api endpoint, including admin and courier routes
+// that do not declare a narrower per-route policy. Exempt OPTIONS at the CORS layer above.
+app.use('/api', globalApiRateLimit);
+
 app.use(express.json({ limit: '256kb' }));
 app.use((err, req, res, next) => {
     if (err && err.type === 'entity.parse.failed') {
@@ -835,6 +819,7 @@ app.use((err, req, res, next) => {
     }
     next(err);
 });
+
 
 // ═══════════════════════════════════════════
 // КУРЬЕР-БОТ

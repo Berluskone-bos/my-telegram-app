@@ -19,6 +19,10 @@ function createPostgresRateLimit(pool, max, windowMs, secret = process.env.BOT_T
     return async function postgresRateLimit(req, res, next) {
         const ip = req.ip || req.socket?.remoteAddress || 'unknown';
         const ipHash = hashClientIp(ip, secret);
+        const resolvedScope = typeof scope === 'function' ? scope(req) : scope;
+        if (typeof resolvedScope !== 'string' || !resolvedScope || resolvedScope.length > 64) {
+            return res.status(503).json({ success: false, error: 'Service temporarily unavailable', retry: true });
+        }
         try {
             const result = await pool.query(
                 `INSERT INTO api_rate_limits (scope, ip_hash, window_started_at, request_count, updated_at)
@@ -36,7 +40,7 @@ function createPostgresRateLimit(pool, max, windowMs, secret = process.env.BOT_T
                  RETURNING request_count,
                    GREATEST(1, CEIL(EXTRACT(EPOCH FROM
                      (window_started_at + ($4 * INTERVAL '1 millisecond') - NOW()))))::int AS retry_after`,
-                [scope, ipHash, max, windowMs]
+                [resolvedScope, ipHash, max, windowMs]
             );
 
             if (++rateLimitCleanupTick % 250 === 0) {
@@ -50,10 +54,33 @@ function createPostgresRateLimit(pool, max, windowMs, secret = process.env.BOT_T
         } catch (error) {
             // Fail closed: if the shared limiter is unavailable, do not bypass the protection.
             console.error('[SECURITY] PostgreSQL rate limiter unavailable:', String(error.message).slice(0, 180));
-            return res.status(503).json({ success: false, error: 'Service temporarily unavailable' });
+            return res.status(503).json({ success: false, error: 'Service temporarily unavailable', retry: true });
         }
     };
 }
+
+
+/**
+ * Build per-route PostgreSQL rate limiters for the existing API policy declarations.
+ * The route pattern, not a concrete URL (which may contain customer/order IDs), forms the scope.
+ * Different endpoints keep independent thresholds while sharing counters across app replicas.
+ */
+function createApiRateLimit(pool, secret = process.env.BOT_TOKEN) {
+    if (!secret) throw new Error('API rate-limit HMAC secret is not configured');
+    return function apiRateLimit(max, windowMs) {
+        return createPostgresRateLimit(pool, max, windowMs, secret, req => {
+            const routePattern = req.route && req.route.path;
+            const routeIdentity = [
+                String(req.method || 'GET').toUpperCase(),
+                String(req.baseUrl || ''),
+                String(routePattern || 'unmatched-route')
+            ].join(':');
+            const digest = crypto.createHash('sha256').update(routeIdentity).digest('hex').slice(0, 48);
+            return 'api-' + digest;
+        });
+    };
+}
+
 
 async function reserveDailyRequest(pool, method, dailyLimit) {
     if (!Number.isSafeInteger(dailyLimit) || dailyLimit < 1) {
@@ -74,4 +101,4 @@ async function reserveDailyRequest(pool, method, dailyLimit) {
     return result.rowCount === 1;
 }
 
-module.exports = { createPostgresRateLimit, hashClientIp, reserveDailyRequest };
+module.exports = { createPostgresRateLimit, createApiRateLimit, hashClientIp, reserveDailyRequest };
