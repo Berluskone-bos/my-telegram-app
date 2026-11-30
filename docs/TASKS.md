@@ -1614,3 +1614,10 @@
 - [x] Strengthen authenticated PostgreSQL API regression test for operator order total, payment method, item price, and hidden payment status.
 - [x] PR #325 merged (`0776ea8e5ace1dd43a47aeefd20d305a7f314130`); CI run `46369315845` SUCCESS.
 - [x] Test/docs-only change; Railway deployment is not required.
+
+
+## 30.11.2026 — courier active/archive predicate hardening
+- [x] Сопоставлены оба runtime callsite `getCourierByTelegramId`: маршрутная карточка дополнительно проверяет владельца через `getRouteByIdForCourier`; photo handler проверяет общий active predicate.
+- [x] Унифицирована проверка активного курьера: `is_active=true` и `archived_at IS NULL`.
+- [x] Добавлен regression test на inconsistent archived row (`is_active=true`, `archived_at` заполнен).
+- [ ] Проверить required CI, mergeability и затем обновить документацию о результате.
