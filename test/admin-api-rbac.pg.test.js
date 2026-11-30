@@ -24,7 +24,12 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
         ADMIN_API_KEY: 'rbac-matrix-test-key-0123456789',
         ADMIN_POLLING: 'off',
         OUTBOX_DISABLED: '1',
-        COURIER_BOT_TOKEN: '1:c'
+        COURIER_BOT_TOKEN: '1:c',
+        PRODUCT_IMAGES_S3_ENDPOINT: 'https://t3.storageapi.dev',
+        PRODUCT_IMAGES_S3_BUCKET: 'autopromoil-product-images-a7bws5',
+        PRODUCT_IMAGES_S3_ACCESS_KEY_ID: 'test-access-key',
+        PRODUCT_IMAGES_S3_SECRET_ACCESS_KEY: 'test-secret-key',
+        PRODUCT_IMAGES_S3_REGION: 'auto'
     });
     require('./fake-telegram-preload');
     const express = require('express');
@@ -108,6 +113,70 @@ test('admin API: HTTP permission matrix for admin, manager, operator and warehou
         assert.equal(row.rowCount, 1);
         staffIds[role] = Number(row.rows[0].id);
     }
+
+    // Product-image HTTP boundary: authorization, byte validation, S3 failure handling and public redirect policy.
+    const originalFetch = global.fetch;
+    const storageCalls = [];
+    global.fetch = async (url, options = {}) => {
+        if (String(url).startsWith('https://autopromoil-product-images-a7bws5.t3.storageapi.dev/')) {
+            storageCalls.push({ url: String(url), options });
+            return process.env.TEST_PRODUCT_IMAGE_UPLOAD_FAIL === '1'
+                ? new Response('storage unavailable', { status: 500 })
+                : new Response(null, { status: 200 });
+        }
+        return originalFetch(url, options);
+    };
+    t.after(() => {
+        global.fetch = originalFetch;
+        delete process.env.TEST_PRODUCT_IMAGE_UPLOAD_FAIL;
+    });
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+    const uploadImage = (cookie, body = jpeg, contentType = 'image/jpeg') => fetch(base + '/api/products/images', {
+        method: 'POST',
+        headers: { ...Hsame, ...(cookie ? { cookie } : {}), 'content-type': contentType },
+        body
+    });
+    assert.equal((await uploadImage(null)).status, 401, 'image upload requires an authenticated admin session');
+    for (const role of roles) {
+        assert.equal((await uploadImage(roleCookies[role])).status, 403,
+            role + ' cannot upload product images without settings.manage');
+    }
+    const beforeInvalid = storageCalls.length;
+    assert.equal((await uploadImage(roleCookies.admin, Buffer.from('not a JPEG'))).status, 400,
+        'MIME spoofing is rejected by content signature');
+    assert.equal((await uploadImage(roleCookies.admin, Buffer.from('plain text'), 'text/plain')).status, 400,
+        'unsupported content types are rejected');
+    assert.equal(storageCalls.length, beforeInvalid, 'invalid image bytes never reach object storage');
+    const tooLarge = await uploadImage(roleCookies.admin, Buffer.alloc(5 * 1024 * 1024 + 1));
+    assert.equal(tooLarge.status, 413, 'HTTP body parser enforces the 5 MiB upload limit');
+
+    const uploadedImage = await uploadImage(roleCookies.admin);
+    assert.equal(uploadedImage.status, 201);
+    const uploadedBody = await uploadedImage.json();
+    assert.match(uploadedBody.image, /^https:\/\/127\.0\.0\.1:\d+\/api\/product-images\/products\/[a-f0-9-]+\.jpg$/);
+    assert.equal(storageCalls.length, 1, 'one valid upload creates one S3 PUT');
+    assert.equal(storageCalls[0].options.method, 'PUT');
+    assert.equal(storageCalls[0].options.headers['Content-Type'], 'image/jpeg');
+    assert.ok(Buffer.isBuffer(storageCalls[0].options.body));
+
+    const imagePath = new URL(uploadedBody.image).pathname;
+    const publicImage = await fetch(base + imagePath, { redirect: 'manual' });
+    assert.equal(publicImage.status, 302, 'catalog image endpoint redirects to a short-lived signed object URL');
+    assert.match(publicImage.headers.get('location') || '', /^https:\/\/autopromoil-product-images-a7bws5\.t3\.storageapi\.dev\/products\//);
+    assert.equal(publicImage.headers.get('cache-control'), 'private, max-age=300');
+    assert.equal((await fetch(base + '/api/product-images/products/not-a-uuid.jpg')).status, 404,
+        'unknown object-key shapes are not signed');
+
+    process.env.TEST_PRODUCT_IMAGE_UPLOAD_FAIL = '1';
+    assert.equal((await uploadImage(roleCookies.admin)).status, 502,
+        'storage provider failure is not reported as a successful upload');
+    delete process.env.TEST_PRODUCT_IMAGE_UPLOAD_FAIL;
+
+    const secretKey = process.env.PRODUCT_IMAGES_S3_SECRET_ACCESS_KEY;
+    delete process.env.PRODUCT_IMAGES_S3_SECRET_ACCESS_KEY;
+    assert.equal((await uploadImage(roleCookies.admin)).status, 503,
+        'missing storage configuration fails closed');
+    process.env.PRODUCT_IMAGES_S3_SECRET_ACCESS_KEY = secretKey;
 
     const productInsert = await pool.query(
         "INSERT INTO products (name, price, active, stock) VALUES ($1, 100, true, 10) RETURNING id",
