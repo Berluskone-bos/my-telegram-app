@@ -3,11 +3,25 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { isTrustedAdminSender, bindWebAppOrderIdentity } = require('../bot/telegram-update-guards');
 
-test('main bot admin cancellation accepts only the configured Telegram sender', () => {
-    assert.equal(isTrustedAdminSender({ from: { id: 4242 } }, '4242'), true);
-    assert.equal(isTrustedAdminSender({ from: { id: 9999 } }, '4242'), false);
+test('main bot admin cancellation accepts only the configured sender in their own private chat', () => {
+    const privateQuery = {
+        from: { id: 4242 },
+        message: { chat: { id: 4242, type: 'private' } }
+    };
+    assert.equal(isTrustedAdminSender(privateQuery, '4242'), true);
+    assert.equal(isTrustedAdminSender({
+        from: { id: 9999 }, message: { chat: { id: 4242, type: 'private' } }
+    }, '4242'), false);
+    assert.equal(isTrustedAdminSender({
+        from: { id: 4242 }, message: { chat: { id: -1004242, type: 'supergroup' } }
+    }, '4242'), false, 'trusted sender in a group chat is not an authorized private callback');
+    assert.equal(isTrustedAdminSender({
+        from: { id: 4242 }, message: { chat: { id: 9999, type: 'private' } }
+    }, '4242'), false, 'trusted sender cannot use a callback posted into another private chat');
+    assert.equal(isTrustedAdminSender({ from: { id: 4242 } }, '4242'), false,
+        'callback without a message/chat context fails closed');
     assert.equal(isTrustedAdminSender({ from: {} }, '4242'), false);
-    assert.equal(isTrustedAdminSender({ from: { id: 4242 } }, ''), false);
+    assert.equal(isTrustedAdminSender(privateQuery, ''), false);
     assert.equal(isTrustedAdminSender(null, '4242'), false);
 });
 
