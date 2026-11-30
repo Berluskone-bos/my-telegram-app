@@ -109,6 +109,13 @@ test('параллельные callback «Доставлен» фиксирую�
     });
 
     const ownership = await makeShipment('ownership', false);
+    // Every courier-facing DB mutation must fail closed when owner context is omitted.
+    assert.equal((await db.acceptRouteStop(ownership.route.id, ownership.stopId)).status, 'not_assigned');
+    assert.equal((await db.startRouteIfAllAccepted(ownership.route.id)).status, 'not_assigned');
+    assert.equal(await db.setStopStage(ownership.stopId, 'enroute'), null);
+    assert.equal((await db.failDeliveryStop(ownership.stopId, 'missing owner')).status, 'not_assigned');
+    assert.equal((await db.completeDeliveryStop(ownership.stopId)).status, 'not_assigned');
+    assert.equal((await pool.query('SELECT status, stage FROM route_stops WHERE id = $1', [ownership.stopId])).rows[0].status, 'pending');
     assert.equal((await db.acceptRouteStop(ownership.route.id, ownership.stopId, { expectedCourierId: null })).status, 'not_assigned');
     assert.equal((await db.acceptRouteStop(ownership.route.id, ownership.stopId, { expectedCourierId: courier.id + 999999 })).status, 'not_assigned');
     assert.equal((await pool.query('SELECT status FROM route_stops WHERE id = $1', [ownership.stopId])).rows[0].status, 'pending');
