@@ -1665,11 +1665,11 @@
 - [ ] Полноценный AST scan и поиск динамически алиасированных query wrappers остаются дополнительной проверкой.
 - [ ] Завершить полную карту всех Telegram commands/callback_data и точные assertions для каждого mutating callback.
 - [ ] Завершить полный DB adapter method → caller map; courier caller subset и ключевые customer/order paths проверены, но не все методы.
-- [ ] Завершить role matrix для всех admin endpoints и всех mutating operations. PR #340 расширил тесты: settings-only reads (`/api/zones`, `/api/map-links`, `/api/oil/usage`, `/api/geocode`) и запреты на product DELETE / courier reactivate для неадминских ролей. Остаток — перечислить и закрыть все route declarations, включая auth и оставшиеся courier lifecycle paths.
+- [x] Закрыть protected admin HTTP route-role matrix: PR #340 добавил settings-only reads/real-ID denials; PR #348 добавил проверки legacy `POST /api/routes` и `POST /api/routes/:id/assign` (403 для manager/warehouse, 410 для admin/operator). `test/admin-auth.pg.test.js` и `test/admin-staff-auth.pg.test.js` покрывают login/logout/me, sessions, staff lifecycle, CSRF и last-admin protection. CI #348: 285/285. Открытые public Telegram-user APIs, команды/callbacks и глобальный IDOR/BOLA scope отслеживаются отдельно.
 - [x] Проверены существующие negative PostgreSQL tests для cross-route stop IDs, stale courier callbacks, disabled couriers и disabled/revoked staff: `test/courier-guard.pg.test.js`, `test/admin-staff-auth.pg.test.js`, `test/admin-api-rbac.pg.test.js`.
 - [x] Inconsistent archived-courier single-order assignment (`is_active=true`, `archived_at IS NOT NULL`) закрыт PR #336: API отвечает 409, заказ остаётся без изменений, маршрут не создаётся.
 - [~] Outbox producer integrity: new-order recipient binding закрыт PR #338; общая карта основных producers есть, но dedicated negative assertions для каждого producer path остаются открытыми.
-- [ ] Отдельно решить с владельцем, сохранять ли предсказуемые `REF-<Telegram ID>` или переходить на opaque referral tokens; runtime не менялся.
+- [ ] **OWNER DECISION REQUIRED (P2 privacy):** перейти ли с предсказуемых `REF-<Telegram ID>` на случайные opaque referral tokens? Рекомендация аудита — перейти, мигрировав/отозвав старые коды; runtime не менялся, чтобы не ломать уже распространённые коды без решения владельца.
 ## 30.11.2026 — P0 IDOR/BOLA: outbox recipient binding
 
 - [x] PR #338 merged (`6affa70c563230f383dffcdf8f68f9e938e72efa`): реальный Telegram webhook regression test подменяет `userId` и `chat_id` в Web App JSON и подтверждает, что client outbox notification адресуется private sender из Telegram, а admin notification — серверному `ADMIN_CHAT_ID`.
@@ -1702,4 +1702,5 @@
 - [x] Railway deployment `f3620b69-6a45-4cee-9112-f438e05eed30` SUCCESS; `gulf-bot` and PostgreSQL online, no warnings/criticals, pendingWork empty, runtime logs `БОТ ГОТОВ`.
 - [~] DB adapter method → caller map: courier route mutation subset closed; remaining exported methods and injected/dynamic callers still need complete mapping.
 - [ ] Complete AST scan and dynamic SQL/query-wrapper alias review.
-- [ ] Complete API route/permission matrix and dedicated negative assertions for all remaining outbox producers; keep IDOR/BOLA audit open until these are closed.
+- [x] Protected admin HTTP route/permission matrix closed by PR #348 (285/285 CI); public Telegram-user APIs and every Telegram command/callback remain separate audit scopes.
+- [ ] Dedicated negative assertions for remaining outbox producer paths; keep global IDOR/BOLA audit open until complete.
