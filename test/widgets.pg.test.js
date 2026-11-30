@@ -48,9 +48,9 @@ test('виджеты: очередь, запасной вариант, трек�
             stops: [{ order_id: String(order.id), order_number: order.order_number, address: order.address, phone: '1', client_name: 'К', client_chat_id: order.user_id, amount_to_pay: 0, payment_status: 'paid', status: 'pending', comment: '' }] });
         const stopId = route.stops[0].id;
         if (complete) {
-            assert.equal((await db.acceptRouteStop(route.id, stopId)).status, 'accepted');
-            assert.equal((await db.startRouteIfAllAccepted(route.id)).status, 'started');
-            assert.equal((await db.completeDeliveryStop(stopId)).status, 'completed');
+            assert.equal((await db.acceptRouteStop(route.id, stopId, { expectedCourierId: courier.id })).status, 'accepted');
+            assert.equal((await db.startRouteIfAllAccepted(route.id, { expectedCourierId: courier.id })).status, 'started');
+            assert.equal((await db.completeDeliveryStop(stopId, { expectedCourierId: courier.id, expectedRouteId: route.id })).status, 'completed');
         }
         return route;
     };
@@ -124,9 +124,9 @@ test('виджеты: очередь, запасной вариант, трек�
     await mkCard('AP-wg3'); const w3 = await store.get(pool, 'tracker', 'AP-wg3');
     const query = (data, from = 777101) => ({ id: 'q' + Math.random(), data, from: { id: from }, chat: { id: 777101 }, message_id: Number(w3.message_id) });
     assert.equal(await tracker.handleWidgetQuery(query('rate:5'), { pool, db, call }), 'not_delivered', 'пока не доставлен — оценить нельзя');
-    assert.equal((await db.acceptRouteStop(route.id, stopId)).status, 'accepted');
-    assert.equal((await db.startRouteIfAllAccepted(route.id)).status, 'started');
-    assert.equal((await db.completeDeliveryStop(stopId)).status, 'completed');
+    assert.equal((await db.acceptRouteStop(route.id, stopId, { expectedCourierId: courier.id })).status, 'accepted');
+    assert.equal((await db.startRouteIfAllAccepted(route.id, { expectedCourierId: courier.id })).status, 'started');
+    assert.equal((await db.completeDeliveryStop(stopId, { expectedCourierId: courier.id, expectedRouteId: route.id })).status, 'completed');
     assert.equal(await tracker.handleWidgetQuery(query('rate:5', 999), { pool, db, call }), 'bad_chat', 'чужой пользователь');
     assert.equal(await tracker.handleWidgetQuery(query('rate:9'), { pool, db, call }), 'ignored', 'оценка вне 1–5');
     assert.equal(await tracker.handleWidgetQuery(query('drop table'), { pool, db, call }), 'ignored');
