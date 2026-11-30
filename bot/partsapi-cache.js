@@ -19,8 +19,26 @@
 const userError = (msg, status = 400) => Object.assign(new Error(msg), { user: true, status });
 
 const { buildSystems } = require('./oil-systems');
+const crypto = require('crypto');
 
 const keyFor = m => process.env['PARTSAPI_KEY_' + m.toUpperCase()];
+
+// VIN — персональные данные: не сохраняем его открытым текстом в ключе api_cache.
+// HMAC использует отдельный секрет, а при его отсутствии — уже обязательный BOT_TOKEN
+// или ключ PartsAPI. Ротация секрета приведёт только к холодному кэшу.
+function buildCacheKey(method, entries) {
+  const pairs = entries.map(([k, v]) => [k, String(v)]).sort(([a], [b]) => a.localeCompare(b));
+  const parts = pairs.map(([k, v]) => {
+    if (method === 'VINdecode' && k === 'vin') {
+      const secret = process.env.VIN_CACHE_HMAC_KEY || process.env.BOT_TOKEN || keyFor('VINDECODE');
+      if (!secret) throw new Error('VIN cache HMAC key is not configured');
+      const digest = crypto.createHmac('sha256', secret).update(v).digest('hex');
+      return `${k}=hmac:${digest}`;
+    }
+    return `${k}=${v}`;
+  });
+  return method + '|' + parts.join('&');
+}
 // Ключей в коде НЕТ: только переменные окружения. Нет ключа - понятная ошибка вместо запроса с "undefined".
 function requireKey(m) {
   const k = keyFor(m);
@@ -44,7 +62,7 @@ const inflight = new Map(); // защита: два одинаковых зап�
 
 async function cachedApi(pool, method, params = {}, ttlDays = TTL_DAYS[method] || 30) {
   const clean = Object.entries(params).map(([k, v]) => [k, String(v)]).sort(([a], [b]) => a.localeCompare(b));
-  const cacheKey = method + '|' + clean.map(([k, v]) => `${k}=${v}`).join('&'); // ключ API сюда не попадает
+  const cacheKey = buildCacheKey(method, clean); // VIN хранится только как HMAC, ключ API сюда не попадает
 
   const hit = await pool.query('SELECT response FROM api_cache WHERE cache_key = $1 AND expires_at > NOW()', [cacheKey]);
   if (hit.rows.length) return { data: hit.rows[0].response, fromCache: true };
@@ -237,4 +255,4 @@ async function requestsToday(pool) {
   return r.rows;
 }
 
-module.exports = { cachedApi, saveVehicleFromCarsRow, decodeVin, loadCarData, getOilSelection, requestsToday, normalizeFill };
+module.exports = { cachedApi, saveVehicleFromCarsRow, decodeVin, loadCarData, getOilSelection, requestsToday, normalizeFill, buildCacheKey };

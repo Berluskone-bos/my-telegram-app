@@ -791,10 +791,42 @@ Changes prepared on branch `reliability/courier-conversation-retry-safety`:
 User confirmed production deployment after merge. Full handler-level failure/replay tests for route-issue and photo remain a possible follow-up.
 
 
-## 20. Production pricing configuration guard (PR #310 — in progress)
+## 20. Production pricing configuration guard (PR #310 — merged)
 
 - Extracted the production pricing guard into `bot/security-config.js` as `assertSafePricingConfig(env)`.
 - The main bot still exits with status 1 before database startup if `NODE_ENV=production` and `TRUST_CLIENT_PRICES=true`.
 - Added unit cases for production reject, production DB-authoritative allow, and non-production explicit opt-in.
 - Added a subprocess regression test that starts the actual main bot with the unsafe production configuration and asserts exit status 1 plus the security error.
-- Remaining: CI and mergeability. This is a configuration regression test, not a production config change.
+- CI run `46302152186` SUCCESS; PR #310 merged (`a03640d950556aaf305c324035dfea0acab0fe29`). Owner confirmed successful deployment on 30.11.2026.
+
+
+## 21. Workspace calendar RBAC negative tests (PR #311 — merged)
+
+- Added PostgreSQL-backed negative cases for spoofed `created_by`, employee assignment escalation during self-update, self-update of non-task events, and employee cancellation of own tasks.
+- Existing checks for foreign task updates and employee calendar creation remain.
+- CI run `46302738807` SUCCESS. PR #311 merged; no application code changed, so no deployment was required.
+
+## 22. Approved operator stock visibility policy (PR #313 — merged)
+
+- Owner decision (29.11.2026): operator may read aggregated `stockMovements` / `qtyIn` / `qtyOut` through `workspace.view`, even without `inventory.view`.
+- This is a read-only visibility exception. It does not grant stock mutation, stock movement creation, or product-management permissions.
+- Existing PostgreSQL test confirms the operator sees stock indicators and does not receive sales totals.
+- PR #313 documentation-only; CI run for head `5be7b01f5022da2e44f1ed6e660d39cf02d59be4` SUCCESS; merged as `304edfc3ad9a6268d41783e520a1a0224d042a45`.
+
+## 23. Public oil lookup and VIN privacy — current review
+
+### Confirmed behavior
+
+- Public routes: `GET /api/oil/by-vin`, `/makes`, `/models`, `/cars`, and `/by-car`; each is protected by the shared in-process `rateLimit(30, 60_000)` middleware.
+- The limiter is keyed by `req.ip`, has a bounded in-memory map, and is not shared between processes/replicas or preserved across restarts.
+- PartsAPI calls are cached in PostgreSQL. `VINdecode` responses have a configured cache TTL of 365 days; cache hits avoid another paid external request.
+- The VIN is necessarily sent to PartsAPI in the HTTPS query string. The provider's own retention/logging policy and its jurisdiction are not established by this code review.
+- Before this change, the raw VIN was also embedded in the local `api_cache.cache_key`, unnecessarily exposing it to database readers, backups, and diagnostics.
+
+### Change under review
+
+- Branch `security/vin-cache-key-privacy`: `VINdecode` cache keys now use HMAC-SHA-256 over the VIN, with `VIN_CACHE_HMAC_KEY` preferred and existing server secrets (`BOT_TOKEN`, then the PartsAPI VIN key) as fallback. The outbound request still uses the original VIN.
+- Added unit tests for plaintext absence, deterministic key generation, separation of different VINs, and unchanged non-VIN key format.
+- This is defense-in-depth for local cache identifiers. It does not prevent PartsAPI from receiving the VIN, encrypt cached response JSON, or remove VINs already present in historical cache rows.
+- Code search confirms `decodeVin` has no runtime caller in the current repository (only its definition/export); `vin_lookup` appears in the schema and that legacy helper, plus archived project material. The current public route uses `oil-catalog.vinSearch` and `cachedApi`. Historical rows, if any, are not inspected or deleted.
+- Remaining review items: verify the exact deployed limiter/proxy behavior; consider a distributed rate limit and atomic daily PartsAPI budget; agree and document a retention period for VIN-derived cache data.

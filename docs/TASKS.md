@@ -1568,3 +1568,15 @@
 - [x] This is an intentional read-only visibility exception: it does not grant inventory mutation, stock movement, or product-management permissions.
 - [x] Existing `test/workspace-calendar.pg.test.js` already verifies operator receives daily `stockMovements` and does not receive sales totals.
 - [x] Updated `docs/API_DB_SECURITY_INVENTORY.md`; no application code or permission grants changed.
+
+
+## 30.11.2026 — VIN cache privacy hardening
+
+- [x] Подтвердить, что публичный VIN-подбор отправляет VIN в PartsAPI по HTTPS.
+- [x] Заменить открытый VIN в локальном `api_cache.cache_key` на HMAC-SHA-256; текущий публичный путь больше не включает VIN в ключ кэша. Legacy `decodeVin` / `vin_lookup` проверяются отдельно.
+- [x] Добавить unit-тесты на отсутствие открытого VIN, детерминированность, разделение разных VIN и неизменность обычных ключей.
+- [x] Уточнить в `docs/PERSONAL_DATA.md`, что PartsAPI получает VIN; юрисдикция и сроки хранения у провайдера остаются неподтверждёнными.
+- [x] Поиск по текущему runtime подтвердил: legacy `decodeVin` не вызывается; `vin_lookup` относится к старому helper/schema и архивным материалам. Исторические записи БД не проверялись и не удалялись.
+- [ ] Рассмотреть распределённый IP rate limit и атомарный общий дневной бюджет PartsAPI для нескольких процессов.
+- [ ] Уточнить у PartsAPI юрисдикцию обработки, логирование, субподрядчиков и срок хранения VIN.
+- [ ] Проверить required CI и mergeability; не деплоить до подтверждения владельцем.
