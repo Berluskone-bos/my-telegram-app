@@ -843,7 +843,7 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 - Ограничение: два разных процесса всё ещё могут одновременно пройти cache miss для одного и того же cache key и сделать повторный платный вызов; атомарный бюджет не даст превысить квоту, но распределённый single-flight для одинаковых cache misses остаётся отдельным улучшением.
 
 
-## 24. Общие лимиты API между экземплярами (PR in progress)
+## 24. Общие лимиты API между экземплярами (PR #317 — merged and deployed)
 
 ### Изменения
 
@@ -857,7 +857,7 @@ User confirmed production deployment after merge. Full handler-level failure/rep
 
 ### Тесты и ограничения
 
-- PostgreSQL tests проверяют общий лимит двух независимых фабрик/экземпляров, независимость route scopes, общий ceiling, 429/Retry-After и отсутствие открытого IP.
+- PostgreSQL tests проверяют общий лимит двух независимых фабрик/экземпляров, независимость route scopes, общий ceiling, 429/Retry-After, отсутствие открытого IP и retry-контракт при отказе базы. CI run `46360797504` SUCCESS; PR #317 merged (`eb129435f4e29076d01cb21d62d98a49480cfa51`); Railway deployment `d8494069-336d-4598-b9c6-0da18c7bde78` SUCCESS.
 - Глобальный ceiling — дополнительная защита от всплеска запросов, а не замена аутентификации и RBAC. Более строгие per-route лимиты остаются обязательными для чувствительных публичных операций.
 - Rate limit использует IP, определяемый Express `trust proxy = 1`; корректность доверенной цепочки прокси Railway остаётся инфраструктурным условием. Нельзя расширять trust proxy до произвольных клиентских заголовков.
 - Дедупликация повторных заказов `recentOrders` в памяти процесса не входит в эту задачу и остаётся отдельным reliability follow-up.
