@@ -16,12 +16,13 @@ test('admin retains the full product record', () => {
     assert.deepEqual(filterProductsForRole([product], 'admin'), [product]);
 });
 
-test('warehouse receives only fields needed for stock control', () => {
+test('warehouse receives stock fields and product image, but no commercial details', () => {
     const [visible] = filterProductsForRole([product], 'warehouse');
     assert.deepEqual(Object.keys(visible).sort(), [
-        'active', 'brand', 'category', 'coming_soon', 'id', 'min_stock', 'name', 'sku', 'stock', 'volume'
+        'active', 'brand', 'category', 'coming_soon', 'id', 'image', 'min_stock', 'name', 'sku', 'stock', 'volume'
     ]);
-    for (const field of ['price', 'old_price', 'description', 'image', 'specs']) {
+    assert.equal(visible.image, 'image.png', 'warehouse must receive the same product image as admin');
+    for (const field of ['price', 'old_price', 'description', 'specs']) {
         assert.equal(Object.hasOwn(visible, field), false);
     }
 });
