@@ -1595,9 +1595,13 @@
 - [ ] Production smoke test: войти под warehouse и открыть карточку заказа; проверить, что нет сумм позиций и итоговой суммы.
 
 
-## 30.11.2026 — admin audit read events and IP minimization (in progress)
+## 30.11.2026 — admin audit read events and IP minimization (PR #323)
 - [x] Add allowlisted audit events for sensitive authenticated GET reads; avoid ordinary polling routes.
 - [x] Store purpose-scoped HMAC-SHA-256 IP fingerprints in new admin sessions and audit rows; stop storing raw User-Agent.
 - [x] Limit audit API IP display to a 12-character fingerprint; mask pre-change raw values as legacy.
-- [x] Add regression coverage for read event, HMAC IP, no raw IP/User-Agent, and audit API masking.
-- [ ] Verify CI, merge, and Railway deployment; then perform production smoke test.
+- [x] Add regression coverage for read event, HMAC IP, no raw IP/User-Agent, and API masking.
+- [x] PR #323 merged: 77def6cc4aa832f012f5118446ab6c93ed53e8a1.
+- [x] PR CI 46367872852 SUCCESS; main CI 46368081173 SUCCESS.
+- [x] Railway deployment ecd72b3d-84b8-4dad-948c-609d5000c2cd SUCCESS; runtime logs confirmed БОТ ГОТОВ.
+- [x] GitHub Pages deployment 46368242852 SUCCESS.
+- [ ] Production smoke test: administrator opens audit log, verifies read events appear, and IP column shows only a short fingerprint.
