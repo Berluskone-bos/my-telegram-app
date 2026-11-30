@@ -123,7 +123,7 @@ test('склад: отмена и удаление заказов возвращ
     assert.equal((await db.startRouteIfAllAccepted(routeId, { expectedCourierId: courier.id })).status, 'started');
 
     const firstDone = await db.completeDeliveryStop(stopId, { expectedCourierId: courier.id, expectedRouteId: routeId });
-    const secondDone = await db.completeDeliveryStop(stopId);
+    const secondDone = await db.completeDeliveryStop(stopId, { expectedCourierId: courier.id, expectedRouteId: routeId });
     assert.equal(firstDone.status, 'completed', 'первое нажатие завершает доставку');
     assert.equal(secondDone.status, 'already', 'повторное нажатие распознаётся как повтор');
     assert.equal(await stock(), 3, 'после двух done товар не списан повторно');
