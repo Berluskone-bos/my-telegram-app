@@ -79,8 +79,8 @@ test('параллельные «В пути» и «Доставлено» ис�
         await pool.end();
     });
 
-    assert.equal((await db.acceptRouteStop(route.id, stopId)).status, 'accepted');
-    assert.equal((await db.startRouteIfAllAccepted(route.id)).status, 'started');
+    assert.equal((await db.acceptRouteStop(route.id, stopId, { expectedCourierId: courier.id })).status, 'accepted');
+    assert.equal((await db.startRouteIfAllAccepted(route.id, { expectedCourierId: courier.id })).status, 'started');
 
     const waitForRouteLockWaiters = async (expected) => {
         const deadline = Date.now() + 5000;
@@ -107,7 +107,7 @@ test('параллельные «В пути» и «Доставлено» ис�
         await blocker.query('SELECT id FROM delivery_routes WHERE id = $1 FOR UPDATE', [route.id]);
 
         // Первый callback становится в очередь на блокировку маршрута.
-        stageTask = db.setStopStage(stopId, 'enroute').then(
+        stageTask = db.setStopStage(stopId, 'enroute', { expectedCourierId: courier.id, expectedRouteId: route.id }).then(
             value => ({ ok: true, value }),
             error => ({ ok: false, error })
         );
@@ -115,7 +115,7 @@ test('параллельные «В пути» и «Доставлено» ис�
 
         // Второй callback приходит параллельно. При неправильном порядке он успевает
         // заблокировать stop, а затем ждёт route — получается цикл с первым callback.
-        completeTask = db.completeDeliveryStop(stopId).then(
+        completeTask = db.completeDeliveryStop(stopId, { expectedCourierId: courier.id, expectedRouteId: route.id }).then(
             value => ({ ok: true, value }),
             error => ({ ok: false, error })
         );
