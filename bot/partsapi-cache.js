@@ -19,6 +19,7 @@
 const userError = (msg, status = 400) => Object.assign(new Error(msg), { user: true, status });
 
 const { buildSystems } = require('./oil-systems');
+const crypto = require('crypto');
 
 const keyFor = m => process.env['PARTSAPI_KEY_' + m.toUpperCase()];
 
@@ -31,7 +32,7 @@ function buildCacheKey(method, entries) {
     if (method === 'VINdecode' && k === 'vin') {
       const secret = process.env.VIN_CACHE_HMAC_KEY || process.env.BOT_TOKEN || keyFor('VINDECODE');
       if (!secret) throw new Error('VIN cache HMAC key is not configured');
-      const digest = require('crypto').createHmac('sha256', secret).update(v).digest('hex');
+      const digest = crypto.createHmac('sha256', secret).update(v).digest('hex');
       return `${k}=hmac:${digest}`;
     }
     return `${k}=${v}`;
