@@ -1652,7 +1652,7 @@
 - [ ] Завершить AST/grep scan всех runtime SQL callsites и связать каждый callsite с caller, actor/permission и объектной областью.
 - [ ] Завершить трассировку каждого DB adapter method до всех callers и точных test assertions.
 - [x] Проверить production Railway variable names для legacy admin login: `ADMIN_API_KEY` отсутствует в полном списке rendered variables сервиса `gulf-bot`; значения секретов не читались. При отсутствии ключа login branch возвращает 503, это покрыто `test/admin-auth.pg.test.js`.
-- [ ] Продолжить negative tests: cross-route stop ID, stale callbacks, outbox producer integrity и disabled/revoked staff.
+- [ ] Продолжить negative tests: cross-route stop IDs, stale callbacks, disabled/revoked staff и оставшиеся producer paths; отдельная проверка new-order outbox recipient binding закрыта PR #338.
 - [ ] CRM остаётся BLOCKED до завершения всех P0 пунктов и отдельного подтверждения владельцем.
 
 Статус этого прохода: статический review и сопоставление имеющихся тестов. Подтверждённых новых IDOR/BOLA не выявлено; аудит не завершён. Изменения в runtime-код и production в этом проходе не вносились.
@@ -1668,6 +1668,12 @@
 - [ ] Завершить role matrix для всех admin endpoints и всех mutating operations.
 - [ ] Добавить оставшиеся negative PostgreSQL tests: cross-route stop IDs, stale callbacks, disabled/revoked staff, outbox producer integrity и inconsistent archived-courier assignment response.
 - [ ] Отдельно решить с владельцем, сохранять ли предсказуемые `REF-<Telegram ID>` или переходить на opaque referral tokens; runtime не менялся.
+## 30.11.2026 — P0 IDOR/BOLA: outbox recipient binding
+
+- [x] PR #338 merged (`6affa70c563230f383dffcdf8f68f9e938e72efa`): реальный Telegram webhook regression test подменяет `userId` и `chat_id` в Web App JSON и подтверждает, что client outbox notification адресуется private sender из Telegram, а admin notification — серверному `ADMIN_CHAT_ID`.
+- [x] Статически сопоставлены основные runtime outbox producers: new order, delivery completion, cancellation, route build/transfer, courier progress, tracker widget и admin summary. Recipient берётся из authenticated Telegram sender, DB order/stop/courier или server environment; публичного arbitrary-outbox endpoint не найдено.
+- [ ] Остальные producer-specific negative tests и полная DB adapter method → caller карта остаются открытыми; не объявлять общий IDOR/BOLA аудит завершённым.
+
 ## 30.11.2026 — P1 BOLA: revoke former courier access after emergency route transfer
 
 - [x] Зафиксирован подтверждённый stale read: `getRouteByIdForCourier` и `route-sheet.loadSheet` раскрывали `transferred` stops прежнему владельцу source route после передачи.
