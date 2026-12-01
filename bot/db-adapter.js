@@ -1295,7 +1295,7 @@ class DBAdapter {
     // прошлого периода (сегодня до 15:30 — против вчера до 15:30), чтобы утром не было ложного «минус 90 %».
     // nowOverride ('ГГГГ-ММ-ДД ЧЧ:ММ:СС' по Москве) нужен только тестам. Отменённые считаются отдельно.
     // SQL-вставки ниже — только из этого списка констант, из запроса пользователя в них ничего не попадает.
-    async getKpi(nowOverride) {
+    async getKpi(nowOverride, onlyPeriod) {
         const col = (c) => ({
             today: { start: "date_trunc('day', n.now_m)", iv: "interval '1 day'", bucket: `EXTRACT(HOUR FROM ${c})::int`, count: '24' },
             week: { start: "date_trunc('week', n.now_m)", iv: "interval '7 days'", bucket: `(${c}::date - date_trunc('week', n.now_m)::date)`, count: '7' },
@@ -1333,8 +1333,10 @@ class DBAdapter {
                      prev: { orders: t.prev_orders, cancelled: t.prev_cancelled, revenue: t.prev_revenue }, idx: t.idx,
                      series: series.rows.map(r => ({ orders: r.orders, cancelled: r.cancelled, revenue: r.revenue })) };
         };
-        const [today, week, month, year] = await Promise.all(['today', 'week', 'month', 'year'].map(one));
-        return { today, week, month, year };
+        const keys = onlyPeriod ? [onlyPeriod] : ['today', 'week', 'month', 'year'];
+        if (keys.some(key => !['today', 'week', 'month', 'year'].includes(key))) throw new Error('Invalid KPI period');
+        const values = await Promise.all(keys.map(one));
+        return Object.fromEntries(keys.map((key, index) => [key, values[index]]));
     }
 
     async getMoscowToday() {
