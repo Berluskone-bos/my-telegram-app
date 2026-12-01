@@ -87,6 +87,51 @@ test('аварийная передача: история первого кур�
         reason: 'breakdown', handoffLocation: (await db.getRouteById(initial.route.id)).transfer_handoff_location,
         notifyAdmin: async () => true
     };
+    // Негативные проверки границ доверия: подмена владельца, получателя и состава остановок
+    // не должна создавать новый маршрут или менять исходные остановки.
+    await assert.rejects(
+        svc.transferRemainingRoute({ ...transferArgs, sourceCourierId: courierB.id }),
+        error => error && error.code === 'NOT_FOUND',
+        'чужой исходный courier ID не позволяет инициировать передачу'
+    );
+    const rejectedTransferBase = {
+        sourceRouteId: initial.route.id,
+        expectedSourceCourierId: courierA.id,
+        routeNumber: 'TR-NEGATIVE1',
+        routeDate: '2026-11-23',
+        reason: 'breakdown',
+        handoffLocation: 'Тестовое место передачи'
+    };
+    assert.equal((await db.transferRemainingRoute({
+        ...rejectedTransferBase,
+        targetCourierId: courierA.id
+    })).status, 'invalid', 'исходный курьер не может быть одновременно получателем');
+    assert.equal((await db.transferRemainingRoute({
+        ...rejectedTransferBase,
+        targetCourierId: 999999999
+    })).status, 'target_courier_inactive', 'несуществующий получатель отклоняется');
+    assert.equal((await db.transferRemainingRoute({
+        ...rejectedTransferBase,
+        targetCourierId: courierB.id,
+        orderedStopIds: [originalStops[0].id, originalStops[0].id]
+    })).status, 'invalid_stop_order', 'дублированный/подменённый список остановок отклоняется');
+    assert.equal((await db.transferRemainingRoute({
+        ...rejectedTransferBase,
+        targetCourierId: courierB.id,
+        orderedStopIds: [originalStops[0].id]
+    })).status, 'invalid_stop_order', 'неполный список остановок отклоняется');
+    const unchangedBeforeTransfer = await db.getRouteById(initial.route.id);
+    assert.equal(unchangedBeforeTransfer.status, 'in_progress', 'отклонённые попытки не закрывают исходный маршрут');
+    assert.deepEqual(
+        unchangedBeforeTransfer.stops.map(s => s.status),
+        originalStops.map(s => s.status),
+        'отклонённые попытки не меняют статусы остановок'
+    );
+    assert.equal((await pool.query(
+        'SELECT COUNT(*)::int AS n FROM delivery_routes WHERE transferred_from_route_id = $1',
+        [initial.route.id]
+    )).rows[0].n, 0, 'отклонённые попытки не создают маршрут-получатель');
+
     const results = await Promise.allSettled([
         svc.transferRemainingRoute(transferArgs),
         svc.transferRemainingRoute(transferArgs)
