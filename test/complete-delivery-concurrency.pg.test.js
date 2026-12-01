@@ -258,7 +258,7 @@ test('параллельные callback «Доставлен» фиксирую�
         'уведомление о доставке появляется только если победил callback доставки');
 
     // ── гонка завершения доставки с отменой заказа ──
-    const cancelVsComplete = await makeShipment('cancel-vs-complete');
+    const cancelVsComplete = await makeShipment('cv');
     const cancelCompletionRace = await Promise.all([
         db.completeDeliveryStop(cancelVsComplete.stopId, {
             expectedCourierId: courier.id, expectedRouteId: cancelVsComplete.route.id
@@ -284,7 +284,7 @@ test('параллельные callback «Доставлен» фиксирую�
         'отмена либо блокируется после доставки, либо фиксируется первой');
 
     // ── гонка деактивации курьера с завершением доставки ──
-    const deactivateVsComplete = await makeShipment('deactivate-vs-complete');
+    const deactivateVsComplete = await makeShipment('da');
     const [completionAttempt, deactivationAttempt] = await Promise.allSettled([
         db.completeDeliveryStop(deactivateVsComplete.stopId, {
             expectedCourierId: courier.id, expectedRouteId: deactivateVsComplete.route.id
