@@ -1344,6 +1344,7 @@ function applyAdminAccess(me) {
                 else if (view === 'orders') loadShopOrders();
                 else if (view === 'products') loadShopProducts();
                 else loadShopCustomers();
+                if (view === 'orders') scheduleKpiLoad();
             }
             if (view === 'dashboard' && typeof window.loadAdminDashboard === 'function') window.loadAdminDashboard();
             if (!initial && view === 'delivery') loadDeliveryData();
@@ -1728,7 +1729,6 @@ function applyAdminAccess(me) {
             const jobs = [loadShopOrders()];
             if (window.adminHasPermission && window.adminHasPermission('products.view')) jobs.push(loadShopProducts());
             if (window.adminHasPermission && window.adminHasPermission('customers.view')) jobs.push(loadShopCustomers());
-            if (window.adminHasPermission && window.adminHasPermission('sales.view')) jobs.push(loadKpi());
             await Promise.all(jobs);
         }
 
@@ -1970,7 +1970,7 @@ function applyAdminAccess(me) {
             } catch (e) { console.error('Status update error:', e); toast('Нет связи с сервером. Попробуйте ещё раз.', true); }
             loadShopOrders();                       // и таблица, и доска показывают то, что реально в базе
             if (window.adminHasPermission && window.adminHasPermission('sales.view')) {
-                loadKpi();
+                loadKpi(selectedKpiKey, { force: true });
             }
             if (typeof refreshMenuData === 'function') refreshMenuData();
             return ok;
@@ -2174,7 +2174,7 @@ function applyAdminAccess(me) {
                 const a = document.activeElement;
                 if (a && a.closest && a.closest('#ordersBoard select')) return;
                 loadShopOrders();
-                loadKpi();
+                loadKpi(selectedKpiKey, { force: true });
             }, 30000);
         }
 
@@ -2186,9 +2186,11 @@ function applyAdminAccess(me) {
             { key: 'month', name: 'Месяц',   unit: 'по дням', vs: 'Прошлый месяц к этому дню' },
             { key: 'year',  name: 'Год',     unit: 'по месяцам', vs: 'Прошлый год к этому дню' }
         ];
-        let kpiData = null;
+        let kpiData = {};
         let selectedKpiKey = 'month';
         let kpiLastValue = null;
+        const kpiRequests = Object.create(null);
+        let kpiScheduled = false;
 
         function plural(n, one, few, many) {
             const a = Math.abs(n) % 100, b = a % 10;
@@ -2225,7 +2227,7 @@ function applyAdminAccess(me) {
         }
 
         function renderKpi(d) {
-            kpiData = d;
+            kpiData = { ...kpiData, ...(d || {}) };
             const card = KPI_CARDS.find(c => c.key === selectedKpiKey) || KPI_CARDS[2];
             selectedKpiKey = card.key;
             const k = d && d[card.key];
@@ -2295,22 +2297,45 @@ function applyAdminAccess(me) {
             kpiGridEl.dataset.kpiBound = 'true';
             kpiGridEl.addEventListener('click', event => {
                 const button = event.target.closest('[data-kpi]');
-                if (!button || !kpiData) return;
+                if (!button) return;
                 selectedKpiKey = button.dataset.kpi;
-                renderKpi(kpiData);
+                if (kpiData[selectedKpiKey]) renderKpi(kpiData);
+                else loadKpi(selectedKpiKey);
             });
         }
 
-        async function loadKpi() {
+        function scheduleKpiLoad() {
+            if (!window.adminHasPermission || !window.adminHasPermission('sales.view') || kpiData[selectedKpiKey] || kpiScheduled) return;
+            kpiScheduled = true;
+            const run = () => {
+                kpiScheduled = false;
+                if (currentView === 'orders' && !kpiData[selectedKpiKey]) loadKpi(selectedKpiKey);
+            };
+            if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 1200 });
+            else window.setTimeout(run, 300);
+        }
+
+        async function loadKpi(period = selectedKpiKey, { force = false } = {}) {
             if (!window.adminHasPermission || !window.adminHasPermission('sales.view')) return;
-            try {
-                const r = await fetch(`${API_BASE}/api/orders/kpi`);
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-                renderKpi(await r.json());
-            } catch (e) {
-                console.error('KPI error:', e);
-                document.getElementById('kpiGrid').innerHTML = '<div class="kpi-empty">Не удалось загрузить показатели.</div>';
-            }
+            if (!['today', 'week', 'month', 'year'].includes(period)) return;
+            if (!force && kpiData[period]) { if (selectedKpiKey === period) renderKpi(kpiData); return; }
+            if (kpiRequests[period]) return kpiRequests[period];
+            const request = (async () => {
+                try {
+                    const r = await fetch(`${API_BASE}/api/orders/kpi?period=${encodeURIComponent(period)}`);
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    const payload = await r.json();
+                    kpiData = { ...kpiData, ...payload };
+                    if (selectedKpiKey === period) renderKpi(kpiData);
+                } catch (e) {
+                    console.error('KPI error:', e);
+                    if (selectedKpiKey === period) document.getElementById('kpiGrid').innerHTML = '<div class="kpi-empty">Не удалось загрузить показатели.</div>';
+                } finally {
+                    delete kpiRequests[period];
+                }
+            })();
+            kpiRequests[period] = request;
+            return request;
         }
 
         // Общие форматтеры используются KPI, доской заказов и аналитикой магазина.

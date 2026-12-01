@@ -70,8 +70,11 @@ function registerOrderStatsRoutes(app, { db, verifyAdmin }) {
 
     // Карточки «сегодня / неделя / месяц / год» с мини-графиками
     app.get('/api/orders/kpi', verifyAdmin, requirePermission('sales.view'), async (req, res) => {
-        try { res.json(await db.getKpi()); }
-        catch (e) { console.error('[API]', e.message); res.status(500).json({ error: 'Internal error' }); }
+        try {
+            const period = req.query.period || undefined;
+            if (period && !['today', 'week', 'month', 'year'].includes(period)) return res.status(400).json({ error: 'Invalid KPI period' });
+            res.json(await db.getKpi(null, period));
+        } catch (e) { console.error('[API]', e.message); res.status(500).json({ error: 'Internal error' }); }
     });
 
     app.get('/api/orders/stats', verifyAdmin, requirePermission('sales.view'), async (req, res) => {
