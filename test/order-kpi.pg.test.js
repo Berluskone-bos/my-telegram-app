@@ -32,6 +32,9 @@ test('карточки показателей: положительные зак
     await add('I', '2025-03-01 12:00', 250);                   // прошлый год до 17.11 — в сравнении «год»
     await add('J', '2026-11-17 10:00', 9999, 'CANCELLED');     // отмена — в отдельном счётчике
 
+    const monthOnly = await db.getKpi('2026-11-17 15:30:00', 'month');
+    assert.deepEqual(Object.keys(monthOnly), ['month'], 'single-period request only calculates requested period');
+    assert.equal(monthOnly.month.orders, 5);
     const k = await db.getKpi('2026-11-17 15:30:00');
     const pick = (x) => ({ orders: x.orders, cancelled: x.cancelled, revenue: x.revenue, prev: x.prev });
     assert.deepEqual(pick(k.today), { orders: 1, cancelled: 1, revenue: 1000, prev: { orders: 1, cancelled: 0, revenue: 500 } });
@@ -63,6 +66,10 @@ test('карточки показателей: положительные зак
     const ok = await fetch(url);
     assert.equal(ok.status, 200);
     assert.deepEqual(Object.keys(await ok.json()), ['today', 'week', 'month', 'year']);
+    const monthResponse = await fetch(url + '?period=month');
+    assert.equal(monthResponse.status, 200);
+    assert.deepEqual(Object.keys(await monthResponse.json()), ['month']);
+    assert.equal((await fetch(url + '?period=invalid')).status, 400);
     allowed = false;
     assert.equal((await fetch(url)).status, 401);
 });
