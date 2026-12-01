@@ -771,7 +771,7 @@ app.get('/js/admin-dashboard.js', (req, res, next) => {
 
 // Фоновые изображения админ-панели хранятся в корневом img/, а не в STATIC_DIR (public).
 // Отдаём только явно разрешённые изображения, не открывая весь каталог исходников.
-for (const backgroundAsset of ['car-watermark.webp', 'avtopromoil-admin-background.webp', 'avtopromoil-mobile-background.webp', 'logo_3d_A.png']) {
+for (const backgroundAsset of ['car-watermark.webp', 'avtopromoil-admin-background.webp', 'avtopromoil-mobile-background.webp', 'logo_3d_transparent.png']) {
     app.get('/img/' + backgroundAsset, (req, res, next) => {
         res.setHeader('Cache-Control', 'public, max-age=86400');
         res.sendFile(path.join(__dirname, '..', 'img', backgroundAsset), err => {
