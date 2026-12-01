@@ -89,6 +89,10 @@ test('аварийная передача: история первого кур�
     };
     // Негативные проверки границ доверия: подмена владельца, получателя и состава остановок
     // не должна создавать новый маршрут или менять исходные остановки.
+    // Снимок делаем после легитимных переходов accept/start/deliver, чтобы
+    // сравнивать состояние до и после именно отклонённых запросов.
+    const expectedStatusesBeforeRejectedAttempts =
+        (await db.getRouteById(initial.route.id)).stops.map(s => s.status);
     await assert.rejects(
         svc.transferRemainingRoute({ ...transferArgs, sourceCourierId: courierB.id }),
         error => error && error.code === 'NOT_FOUND',
@@ -124,7 +128,7 @@ test('аварийная передача: история первого кур�
     assert.equal(unchangedBeforeTransfer.status, 'in_progress', 'отклонённые попытки не закрывают исходный маршрут');
     assert.deepEqual(
         unchangedBeforeTransfer.stops.map(s => s.status),
-        originalStops.map(s => s.status),
+        expectedStatusesBeforeRejectedAttempts,
         'отклонённые попытки не меняют статусы остановок'
     );
     assert.equal((await pool.query(
