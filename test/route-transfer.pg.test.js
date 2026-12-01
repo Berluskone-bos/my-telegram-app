@@ -155,6 +155,14 @@ test('аварийная передача: история первого кур�
         'уже доставленная остановка остаётся в истории первого курьера');
     const oldRemaining = oldRoute.stops.filter(s => s.status === 'transferred');
     assert.equal(oldRemaining.length, 2);
+    assert.equal((await db.completeDeliveryStop(oldRemaining[0].id, {
+        expectedCourierId: courierA.id, expectedRouteId: initial.route.id
+    })).status, 'forbidden',
+        'бывший курьер не может завершить уже переданную остановку через старый callback');
+    assert.equal(await db.updateStopPhoto(initial.route.id, oldRemaining[0].id, 'stale-courier-photo', courierA.id), false,
+        'бывший курьер не может прикрепить фото к переданной остановке');
+    assert.equal((await pool.query('SELECT photo_file_id FROM route_stops WHERE id = $1', [oldRemaining[0].id])).rows[0].photo_file_id, null,
+        'отклонённое фото не меняет переданную остановку');
     assert.ok(oldRemaining.every(s => s.transferred_to_stop_id), 'сохраняется связь старых и новых остановок');
 
     // Бывший курьер больше не получает персональные данные остановок, переданных новому курьеру.
