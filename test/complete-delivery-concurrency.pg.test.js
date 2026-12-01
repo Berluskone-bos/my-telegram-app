@@ -256,4 +256,56 @@ test('параллельные callback «Доставлен» фиксирую�
     );
     assert.equal(raceNotice.rows[0].n, delivered ? 1 : 0,
         'уведомление о доставке появляется только если победил callback доставки');
+
+    // ── гонка завершения доставки с отменой заказа ──
+    const cancelVsComplete = await makeShipment('cancel-vs-complete');
+    const cancelCompletionRace = await Promise.all([
+        db.completeDeliveryStop(cancelVsComplete.stopId, {
+            expectedCourierId: courier.id, expectedRouteId: cancelVsComplete.route.id
+        }),
+        db.updateOrderStatus(cancelVsComplete.order.id, 'CANCELLED')
+    ]);
+    const cancelCompletionState = (await pool.query(
+        `SELECT rs.status AS stop_status, o.status AS order_status
+           FROM route_stops rs JOIN orders o ON o.id::text = rs.order_id
+          WHERE rs.id = $1`, [cancelVsComplete.stopId]
+    )).rows[0];
+    const completionWon = cancelCompletionState.stop_status === 'delivered' &&
+        cancelCompletionState.order_status === 'COMPLETED';
+    const cancellationWon = cancelCompletionState.stop_status === 'cancelled' &&
+        cancelCompletionState.order_status === 'CANCELLED';
+    assert.ok(completionWon || cancellationWon,
+        'гонка отмены и завершения должна оставить согласованные терминальные статусы');
+    assert.equal(cancelCompletionRace[0].status,
+        completionWon ? 'completed' : 'cancelled',
+        'callback доставки отражает победившую транзакцию');
+    assert.equal(cancelCompletionRace[1],
+        completionWon ? 'TRANSITION_FORBIDDEN' : true,
+        'отмена либо блокируется после доставки, либо фиксируется первой');
+
+    // ── гонка деактивации курьера с завершением доставки ──
+    const deactivateVsComplete = await makeShipment('deactivate-vs-complete');
+    const [completionAttempt, deactivationAttempt] = await Promise.allSettled([
+        db.completeDeliveryStop(deactivateVsComplete.stopId, {
+            expectedCourierId: courier.id, expectedRouteId: deactivateVsComplete.route.id
+        }),
+        db.setCourierActive(courier.id, false)
+    ]);
+    assert.equal(completionAttempt.status, 'fulfilled');
+    assert.equal(completionAttempt.value.status, 'completed',
+        'завершение либо удерживает активность курьера, либо завершается до деактивации');
+    const courierAfterRace = (await pool.query(
+        'SELECT is_active FROM couriers WHERE id = $1', [courier.id]
+    )).rows[0];
+    if (deactivationAttempt.status === 'fulfilled') {
+        assert.equal(deactivationAttempt.value.is_active, false);
+        assert.equal(courierAfterRace.is_active, false,
+            'деактивация после завершённой доставки допустима');
+    } else {
+        assert.equal(deactivationAttempt.reason.code, 'COURIER_HAS_ACTIVE_ROUTE',
+            'деактивация не должна обходить активную доставку');
+        assert.equal(courierAfterRace.is_active, true,
+            'при отказе деактивации курьер остаётся активным');
+    }
+    await pool.query('UPDATE couriers SET is_active = TRUE WHERE id = $1', [courier.id]);
 });
