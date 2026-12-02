@@ -658,18 +658,25 @@ function buildCustomerOrderMessage(orderId, order) {
 function buildAdminOrderMessage(orderId, order) {
     const zoneName = order.zone === 'spb' ? 'Санкт-Петербург (КАД)' : 'Ленинградская область';
 
-    const structuredAddress = [
-        order.city && `г. ${order.city}`,
-        order.street && `ул. ${order.street}`,
-        order.house && `д. ${order.house}`,
-        order.building && `корп. ${order.building}`,
-        order.structure && `стр. ${order.structure}`,
-        order.letter && `лит. ${order.letter}`,
-        order.entrance && `подъезд ${order.entrance}`,
-        order.floor && `этаж ${order.floor}`,
-        order.apartment && `кв. ${order.apartment}`
-    ].filter(Boolean).join(', ');
-    const address = order.address || structuredAddress || 'Не указан';
+    const addressBase = String(order.address || '').trim();
+    const addressBaseNormalized = addressBase.toLocaleLowerCase('ru').replace(/ё/g, 'е');
+    const addressParts = [
+        { text: order.city && `г. ${order.city}`, patterns: [order.city] },
+        { text: order.street && `ул. ${order.street}`, patterns: [`ул. ${order.street}`, `улица ${order.street}`, order.street] },
+        { text: order.house && `д. ${order.house}`, patterns: [`д. ${order.house}`, `дом ${order.house}`, `дом № ${order.house}`] },
+        { text: order.building && `корп. ${order.building}`, patterns: [`корп. ${order.building}`, `корпус ${order.building}`] },
+        { text: order.structure && `стр. ${order.structure}`, patterns: [`стр. ${order.structure}`, `строение ${order.structure}`, `стр-ние ${order.structure}`] },
+        { text: order.letter && `лит. ${order.letter}`, patterns: [`лит. ${order.letter}`, `литера ${order.letter}`] },
+        { text: order.entrance && `подъезд ${order.entrance}`, patterns: [`подъезд ${order.entrance}`] },
+        { text: order.floor && `этаж ${order.floor}`, patterns: [`этаж ${order.floor}`, `эт. ${order.floor}`, `эт ${order.floor}`] },
+        { text: order.apartment && `кв. ${order.apartment}`, patterns: [`кв. ${order.apartment}`, `квартира ${order.apartment}`] }
+    ].filter(part => part.text);
+    const missingAddressParts = addressParts.filter(part =>
+        !part.patterns.filter(Boolean).some(pattern =>
+            addressBaseNormalized.includes(String(pattern).toLocaleLowerCase('ru').replace(/ё/g, 'е'))
+        )
+    ).map(part => part.text);
+    const address = [addressBase, ...missingAddressParts].filter(Boolean).join(', ') || 'Не указан';
 
     // №9 — единый формат номера с префиксом AP-
     let msg =
