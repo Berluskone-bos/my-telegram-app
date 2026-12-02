@@ -252,9 +252,13 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
                                 o.address, o.scheduled_delivery_date::text AS "scheduledDate",
                                 CASE WHEN $3::boolean THEN o.total::float8 ELSE NULL END AS total
                            FROM orders o
-                          WHERE o.status NOT IN ('CANCELLED', 'DELIVERED', 'COMPLETED', 'PICKED_UP')
+                          WHERE o.status IN ('NEW', 'CONFIRMED', 'ASSEMBLING', 'READY_FOR_SHIPMENT')
                             AND o.delivery_type <> 'pickup'
-                            AND (o.scheduled_delivery_date IS NULL OR o.scheduled_delivery_date BETWEEN $1::date AND $2::date)
+                            AND (o.scheduled_delivery_date IS NULL OR o.scheduled_delivery_date <= $2::date)
+                            AND NOT EXISTS (
+                                SELECT 1 FROM route_stops rs
+                                 WHERE rs.order_id = o.id::text AND rs.status IN ('pending', 'accepted', 'in_progress')
+                            )
                           ORDER BY o.scheduled_delivery_date NULLS FIRST, o.created_at, o.id
                           LIMIT 500`,
                         [from, to, canSeeSales])
@@ -301,7 +305,7 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
                 }
             }
             res.set('Cache-Control', 'no-store');
-            return res.json({ month, from, to, days: [...dayMap.values()], items: items.rows, availableOrders: scheduleOrders.rows, scheduledOrders: scheduleOrders.rows.filter(order => order.scheduledDate) });
+            return res.json({ month, from, to, days: [...dayMap.values()], items: items.rows, availableOrders: scheduleOrders.rows, scheduledOrders: scheduleOrders.rows.filter(order => order.scheduledDate && order.scheduledDate >= from && order.scheduledDate <= to) });
         } catch (error) {
             console.error('[WORKSPACE CALENDAR]', String(error.code || error.name || 'unknown').slice(0, 40));
             return res.status(500).json({ error: 'Не удалось загрузить рабочий календарь.' });
