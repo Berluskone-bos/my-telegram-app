@@ -762,7 +762,7 @@
         .delivery-progress { position: relative; margin-top: 10px; padding: 9px 5px 7px; border-radius: 10px; background: var(--tint); }
         .delivery-progress-track { position: absolute; z-index: 0; top: 17px; left: 8.333%; right: 8.333%; height: 2px; overflow: hidden; border-radius: 2px; background: var(--border); }
         .delivery-progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--cyan); transition: width .48s cubic-bezier(.2,.8,.2,1); }
-        .delivery-progress-steps { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 0; margin: 0; padding: 0; list-style: none; }
+        .delivery-progress-steps { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 0; margin: 0; padding: 0; list-style: none; }
         .delivery-progress-step { display: grid; justify-items: center; gap: 4px; min-width: 0; color: var(--muted); }
         .delivery-progress-dot { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--border); border-radius: 50%; background: var(--white); color: var(--muted); font-size: 9px; font-weight: 800; line-height: 1; transition: background .28s ease, border-color .28s ease, color .28s ease, transform .28s cubic-bezier(.2,.8,.2,1); }
         .delivery-progress-label { max-width: 100%; overflow: hidden; color: var(--muted); font-size: 8px; font-weight: 600; line-height: 1.15; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
@@ -773,6 +773,14 @@
         .delivery-progress.is-failed .delivery-progress-fill { background: var(--red); }
         .delivery-progress.is-failed .delivery-progress-step.is-current .delivery-progress-dot { border-color: var(--red); background: var(--red); box-shadow: 0 0 0 3px rgba(220,38,38,.12); }
         .delivery-progress.is-failed .delivery-progress-caption, .delivery-progress-state.is-cancelled { color: var(--red); }
+        .delivery-progress-step.is-skipped { opacity: .38; }
+        .delivery-progress.is-failed .delivery-progress-fill { background: var(--red); }
+        .delivery-progress.is-failed .delivery-progress-step.is-current .delivery-progress-dot { border-color: var(--red); background: var(--red); color: #fff; }
+        .delivery-progress-step.is-current .delivery-progress-label { color: var(--navy); }
+        .board.board-unified { display: block; }
+        .board.board-unified .bcol-unified .bcol-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; align-items: start; }
+        .board.board-unified .bcol-unified .bcard { min-width: 0; }
+        @media (max-width: 900px) { .board.board-unified { display: block; grid-auto-flow: initial; grid-template-columns: minmax(0,1fr); grid-auto-columns: initial; overflow: visible; } }
         .delivery-progress-state { margin-top: 9px; padding: 7px 9px; border-radius: 8px; background: var(--tint); color: var(--muted); font-size: 11px; font-weight: 700; }
         .delivery-progress-state.is-cancelled { color: var(--red); }
         @media (prefers-reduced-motion: reduce) { .delivery-progress-fill, .delivery-progress-dot { transition: none; } }
@@ -2114,7 +2122,7 @@ function applyAdminAccess(me) {
             { key: 'CONFIRMED',  title: 'Подтверждены', st: ['CONFIRMED'],              color: '#6366f1', drop: 'CONFIRMED',  next: 'ASSEMBLING', label: 'В сборку' },
             { key: 'ASSEMBLING', title: 'Сборка',       st: ['ASSEMBLING'],             color: '#ea580c', drop: 'ASSEMBLING', next: 'READY_FOR_SHIPMENT', label: 'Готово к отправке', labelPickup: 'Готов к выдаче' },
             { key: 'READY_FOR_SHIPMENT', title: 'Готовы к отправке', st: ['READY_FOR_SHIPMENT'], color: '#0d9488', drop: 'READY_FOR_SHIPMENT', next: null, label: 'Назначить маршрут' },
-            { key: 'READY_FOR_PICKUP', title: 'Готовы к выдаче', st: ['READY_FOR_PICKUP'], color: '#0d9488', drop: 'READY_FOR_PICKUP', next: 'PICKED_UP', label: 'Выдан клиенту' },
+            { key: 'READY_FOR_PICKUP', title: 'Готовы к выдаче', st: ['READY_FOR_PICKUP'], color: '#7c3aed', drop: 'READY_FOR_PICKUP', next: 'PICKED_UP', label: 'Выдан клиенту' },
             { key: 'SHIPPING',   title: 'В пути',       st: ['SHIPPING'],               color: '#3b82f6', drop: 'SHIPPING',   next: null },
             { key: 'DELIVERY_FAILED', title: 'Не доставлены', st: ['DELIVERY_FAILED'], color: '#dc2626', drop: null, next: 'READY_FOR_SHIPMENT', label: 'Отправить повторно' },
             { key: 'DONE',       title: 'Доставлены / выданы', st: ['DELIVERED', 'COMPLETED', 'PICKED_UP'], color: '#16a34a', drop: 'DELIVERED',  limit: 15 }
@@ -2132,33 +2140,37 @@ function applyAdminAccess(me) {
             return new Date(t).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Moscow' });
         }
 
-        const DELIVERY_PROGRESS_STEPS = ['Новый', 'Подтв.', 'Сборка', 'Готов', 'В пути', 'Доставлен'];
+        const DELIVERY_PROGRESS_STEPS = ['Новый', 'Подтв.', 'Сборка', 'К отправке', 'К выдаче', 'В пути', 'Доставлен', 'Не доставлен'];
         function deliveryProgressHtml(order) {
-            if (!order || order.delivery_type === 'pickup') return '';
+            if (!order) return '';
             const status = String(order.status || 'NEW').toUpperCase();
-            if (status === 'CANCELLED') {
-                return '<div class="delivery-progress-state is-cancelled" role="status">Заказ отменён</div>';
-            }
-            const completed = ['DELIVERED', 'COMPLETED'].includes(status);
+            if (status === 'CANCELLED') return '<div class="delivery-progress-state is-cancelled" role="status">Заказ отменён</div>';
+            const completed = ['DELIVERED', 'COMPLETED', 'PICKED_UP'].includes(status);
             const failed = status === 'DELIVERY_FAILED';
             const indexByStatus = {
                 NEW: 0, CONFIRMED: 1, ASSEMBLING: 2,
-                READY_FOR_SHIPMENT: 3, SHIPPING: 4,
-                DELIVERY_FAILED: 4, DELIVERED: 5, COMPLETED: 5
+                READY_FOR_SHIPMENT: 3, READY_FOR_PICKUP: 4,
+                SHIPPING: 5, DELIVERED: 6, COMPLETED: 6, PICKED_UP: 6,
+                DELIVERY_FAILED: 7
             };
             const currentIndex = indexByStatus[status];
             if (!Number.isInteger(currentIndex)) return '';
             const percent = (currentIndex / (DELIVERY_PROGRESS_STEPS.length - 1)) * 100;
             const steps = DELIVERY_PROGRESS_STEPS.map((label, index) => {
-                const done = index < currentIndex || (completed && index === currentIndex);
-                const current = index === currentIndex && !completed;
-                const stateClass = done ? ' is-done' : (current ? ' is-current' : '');
+                const skipped = order.delivery_type === 'pickup' ? index === 3 || index === 5 || index === 7 :
+                    index === 4;
+                const done = failed ? index < (order.delivery_type === 'pickup' ? 5 : 4) :
+                    (index < currentIndex || (completed && index === currentIndex));
+                const current = index === currentIndex && !completed && !failed;
+                const stateClass = (skipped ? ' is-skipped' : '') + (done ? ' is-done' : (current ? ' is-current' : ''));
+                const symbol = failed && index === 7 ? '×' : (done ? '✓' : String(index + 1));
                 return '<li class="delivery-progress-step' + stateClass + '"><span class="delivery-progress-dot">' +
-                    (done ? '✓' : String(index + 1)) + '</span><span class="delivery-progress-label">' + label + '</span></li>';
+                    symbol + '</span><span class="delivery-progress-label">' + label + '</span></li>';
             }).join('');
             const caption = failed ? 'Не доставлен · требуется повторная отправка' :
-                (completed ? 'Доставка завершена' : 'Этап ' + (currentIndex + 1) + ' из ' + DELIVERY_PROGRESS_STEPS.length + ' · ' + DELIVERY_PROGRESS_STEPS[currentIndex]);
-            return '<section class="delivery-progress' + (failed ? ' is-failed' : '') + '" aria-label="Прогресс доставки: ' + caption + '">' +
+                (completed ? (status === 'PICKED_UP' ? 'Заказ выдан клиенту' : 'Доставка завершена') :
+                    'Этап ' + (currentIndex + 1) + ' из ' + DELIVERY_PROGRESS_STEPS.length + ' · ' + DELIVERY_PROGRESS_STEPS[currentIndex]);
+            return '<section class="delivery-progress' + (failed ? ' is-failed' : '') + '" aria-label="Прогресс заказа: ' + caption + '">' +
                 '<div class="delivery-progress-track" aria-hidden="true"><span class="delivery-progress-fill" style="width:' + percent + '%"></span></div>' +
                 '<ol class="delivery-progress-steps">' + steps + '</ol>' +
                 '<div class="delivery-progress-caption" role="status">' + caption + '</div></section>';
@@ -2180,7 +2192,7 @@ function applyAdminAccess(me) {
                 ? (canFulfill ? (pickup ? 'READY_FOR_PICKUP' : 'READY_FOR_SHIPMENT') : null)
                 : (o.status === 'READY_FOR_PICKUP' ? (window.adminHasPermission && window.adminHasPermission('orders.process') ? 'PICKED_UP' : null)
                 : (o.status === 'DELIVERY_FAILED' ? (canFulfill ? 'READY_FOR_SHIPMENT' : null) : (col && col.next)));
-            const drag = !warehouseOnly && col && !['DONE', 'DELIVERY_FAILED'].includes(col.key) && o.status !== 'CANCELLED';
+            const drag = false;
             const color = col ? col.color : '#9ca3af';
             let act = '';
             if (col && nextStatus) {
@@ -2197,6 +2209,7 @@ function applyAdminAccess(me) {
                 <div class="bcard-name">${esc(o.user_name || '—')}</div>
                 <div class="bcard-line">${esc(pickup ? 'Самовывоз' : (o.address || '—'))}</div>
                 ${deliveryProgressHtml(o)}
+                ${o.scheduled_delivery_date ? `<div class="bcard-note"><strong>Доставка по плану:</strong> ${esc(String(o.scheduled_delivery_date).slice(0, 10).split('-').reverse().join('.'))}</div>` : ''}
                 ${o.comment ? `<div class="bcard-note">${esc(String(o.comment).substring(0, 60))}</div>` : ''}
                 ${who ? `<div class="bcard-line"><strong>${who}</strong></div>` : ''}
                 <div class="bcard-foot"><span class="bcard-sum">${rub(parseFloat(o.total) || 0)} руб.</span><span class="bcard-time">${qty ? qty + ' шт. · ' : ''}${esc(agoText(o.created_at))}</span></div>
@@ -2210,29 +2223,26 @@ function applyAdminAccess(me) {
         function renderBoard(orders, couriers, courierOf) {
             const ctx = { couriers: couriers.filter(c => c.is_active !== false), courierOf, failReasonOf: id => { const x = (window._orders || []).find(o => o.id === id); return x && x.fail_reason; } };
             const board = document.getElementById('ordersBoard');
+            board.classList.add('board-unified');
             const cancelledList = orders.filter(o => o.status === 'CANCELLED');
-            if (!orders.length) {
-                board.innerHTML = '<div class="empty" style="grid-column:1/-1">Нет заказов</div>';
-            } else {
-                board.innerHTML = BOARD_COLS.map(col => {
-                    // статус, которого нет в списке (старые данные), считаем «новым», чтобы заказ не пропал с доски
-                    let list = orders.filter(o => col.st.includes(o.status) || (col.key === 'NEW' && !KNOWN_STATUSES.has(o.status)));
-                    if (col.key === 'DONE') {
-                        const todayKey = today();
-                        list = list.filter(o => {
-                            const completedAt = o.delivery_completed_at || o.created_at;
-                            return completedAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(completedAt)) === todayKey;
-                        });
-                    }
-                    const sum = list.reduce((s, o) => s + (parseFloat(o.total) || 0), 0);
-                    const lim = col.limit || 30;
-                    return `<div class="bcol" style="--c:${col.color}"${col.drop ? ` data-drop="${col.drop}"` : ''}>
-                        <div class="bcol-head"><span class="dot"></span><span class="ttl">${esc(col.title)}</span><span class="cnt">${list.length}</span><span class="sum" title="Сумма заказов в колонке">${rub(sum)} ₽</span></div>
-                        <div class="bcol-body">${list.length ? list.slice(0, lim).map(o => orderCardHtml(o, col, ctx)).join('') : '<div class="bcol-empty">Пусто</div>'}
-                        ${list.length > lim ? `<div class="bcol-more">Показаны ${lim} из ${list.length}. Остальные — во вкладке «Таблица»</div>` : ''}</div>
-                    </div>`;
-                }).join('');
-            }
+            const todayKey = today();
+            const sameMoscowDay = value => {
+                if (!value) return false;
+                return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value)) === todayKey;
+            };
+            const activeList = orders.filter(o => {
+                if (o.status === 'CANCELLED') return false;
+                if (['DELIVERED', 'COMPLETED', 'PICKED_UP'].includes(o.status)) return sameMoscowDay(o.delivery_completed_at || o.created_at);
+                if (o.status === 'DELIVERY_FAILED') return sameMoscowDay(o.delivery_failed_at || o.created_at);
+                return true;
+            });
+            const sum = activeList.reduce((total, order) => total + (parseFloat(order.total) || 0), 0);
+            const cards = activeList.map(order => {
+                const col = BOARD_COLS.find(item => item.st.includes(order.status)) ||
+                    BOARD_COLS.find(item => item.key === 'NEW');
+                return orderCardHtml(order, col, ctx);
+            }).join('');
+            board.innerHTML = '<div class="bcol bcol-unified"><div class="bcol-head"><span class="dot"></span><span class="ttl">Рабочая очередь</span><span class="cnt">'+activeList.length+'</span><span class="sum" title="Сумма заказов в рабочей очереди">'+rub(sum)+' ₽</span></div><div class="bcol-body">'+(cards||'<div class="bcol-empty">Нет заказов в работе</div>')+'</div></div>';
             const box = document.getElementById('ordersCancelled');
             box.hidden = cancelledList.length === 0;
             document.getElementById('ordersCancelledSum').textContent = 'Отменённые (' + cancelledList.length + ')';
