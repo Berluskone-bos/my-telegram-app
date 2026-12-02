@@ -1444,7 +1444,32 @@ class DBAdapter {
         const orderDirection = String(direction).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
         // На рабочей доске показываем запланированные заказы только в выбранный день доставки.
         const where = options && options.excludeFutureScheduled
-            ? "WHERE (o.scheduled_delivery_date IS NULL OR o.scheduled_delivery_date <= (NOW() AT TIME ZONE 'Europe/Moscow')::date)"
+            ? `WHERE (o.scheduled_delivery_date IS NULL OR o.scheduled_delivery_date <= (NOW() AT TIME ZONE 'Europe/Moscow')::date)
+               AND (
+                    o.status NOT IN ('DELIVERED', 'COMPLETED', 'PICKED_UP', 'DELIVERY_FAILED')
+                    OR (
+                        o.status IN ('DELIVERED', 'COMPLETED', 'PICKED_UP')
+                        AND (COALESCE(
+                            o.delivery_completed_at,
+                            (SELECT rs.delivered_at AT TIME ZONE current_setting('TimeZone')
+                               FROM route_stops rs
+                              WHERE rs.status = 'delivered' AND rs.order_id = o.id::text
+                              ORDER BY rs.id DESC LIMIT 1),
+                            o.created_at AT TIME ZONE current_setting('TimeZone')
+                        ) AT TIME ZONE 'Europe/Moscow')::date = (NOW() AT TIME ZONE 'Europe/Moscow')::date
+                    )
+                    OR (
+                        o.status = 'DELIVERY_FAILED'
+                        AND (COALESCE(
+                            o.delivery_failed_at,
+                            (SELECT COALESCE(rs.stage_at, rs.created_at AT TIME ZONE current_setting('TimeZone'))
+                               FROM route_stops rs
+                              WHERE rs.status = 'failed' AND rs.order_id = o.id::text
+                              ORDER BY rs.id DESC LIMIT 1),
+                            o.created_at AT TIME ZONE current_setting('TimeZone')
+                        ) AT TIME ZONE 'Europe/Moscow')::date = (NOW() AT TIME ZONE 'Europe/Moscow')::date
+                    )
+               )`
             : '';
         const [count, rows] = await Promise.all([
             pool.query(`SELECT COUNT(*)::int AS total FROM orders o ${where}`),
