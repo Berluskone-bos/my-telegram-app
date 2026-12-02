@@ -773,6 +773,9 @@
         .delivery-progress.is-failed .delivery-progress-fill { background: var(--red); }
         .delivery-progress.is-failed .delivery-progress-step.is-current .delivery-progress-dot { border-color: var(--red); background: var(--red); box-shadow: 0 0 0 3px rgba(220,38,38,.12); }
         .delivery-progress.is-failed .delivery-progress-caption, .delivery-progress-state.is-cancelled { color: var(--red); }
+        .delivery-progress-step.is-pickup.is-current .delivery-progress-dot,
+        .delivery-progress-step.is-pickup.is-done .delivery-progress-dot { border-color: #7c3aed; background: #7c3aed; color: #fff; }
+        .delivery-progress-step.is-failed-step .delivery-progress-dot { border-color: var(--red); background: var(--red); color: #fff; font-size: 13px; }
         .delivery-progress-step.is-skipped { opacity: .38; }
         .delivery-progress.is-failed .delivery-progress-fill { background: var(--red); }
         .delivery-progress.is-failed .delivery-progress-step.is-current .delivery-progress-dot { border-color: var(--red); background: var(--red); color: #fff; }
@@ -2165,10 +2168,10 @@ function applyAdminAccess(me) {
             const steps = DELIVERY_PROGRESS_STEPS.map((label, index) => {
                 const skipped = order.delivery_type === 'pickup' ? index === 3 || index === 5 || index === 7 :
                     index === 4;
-                const done = failed ? index < (order.delivery_type === 'pickup' ? 5 : 4) :
-                    (index < currentIndex || (completed && index === currentIndex));
+                const done = !skipped && (failed ? index < (order.delivery_type === 'pickup' ? 5 : 4) :
+                    (index < currentIndex || (completed && index === currentIndex)));
                 const current = index === currentIndex && !completed && !failed;
-                const stateClass = (skipped ? ' is-skipped' : '') + (done ? ' is-done' : (current ? ' is-current' : ''));
+                const stateClass = (skipped ? ' is-skipped' : '') + (index === 4 ? ' is-pickup' : '') + (failed && index === 7 ? ' is-failed-step' : '') + (done ? ' is-done' : (current ? ' is-current' : ''));
                 const symbol = failed && index === 7 ? '×' : (done ? '✓' : String(index + 1));
                 return '<li class="delivery-progress-step' + stateClass + '"><span class="delivery-progress-dot">' +
                     symbol + '</span><span class="delivery-progress-label">' + label + '</span></li>';
