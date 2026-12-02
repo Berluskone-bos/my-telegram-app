@@ -247,7 +247,7 @@ async function initDB() {
             BEGIN
                 IF TG_OP = 'INSERT' THEN
                     INSERT INTO order_status_events (order_id, from_status, to_status, changed_at)
-                    VALUES (NEW.id, NULL, COALESCE(NEW.status, 'NEW'), COALESCE(NEW.created_at, NOW()));
+                    VALUES (NEW.id, NULL, COALESCE(NEW.status, 'NEW'), NOW());
                 ELSIF OLD.status IS DISTINCT FROM NEW.status THEN
                     INSERT INTO order_status_events (order_id, from_status, to_status, changed_at)
                     VALUES (NEW.id, OLD.status, NEW.status, NOW());
