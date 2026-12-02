@@ -265,7 +265,7 @@
         }
         grid.innerHTML=html;
         grid.querySelectorAll('button[data-date]').forEach(button=>button.addEventListener('click',()=>selectWorkcalDay(button.dataset.date)));
-        if(workcalSelected&&!document.getElementById('workcalCreateForm'))renderWorkcalDay(workcalSelected);
+        if(workcalSelected&&!document.getElementById('workcalCreateForm')&&!document.getElementById('workcalScheduleForm'))renderWorkcalDay(workcalSelected);
     }
     function renderWorkcalDay(dateKey) {
         const target=document.getElementById('workcalDetail');
@@ -302,7 +302,7 @@
     }
     function renderWorkcalScheduleForm(dateKey) {
         const target=document.getElementById('workcalDetail');
-        if(!target||document.getElementById('workcalScheduleForm'))return;
+        if(!target||document.getElementById('workcalScheduleForm')||document.getElementById('workcalCreateForm'))return;
         const orders=workcalData.availableOrders||[];
         if(!orders.length){alert('Нет заказов, которым можно назначить или изменить дату доставки.');return;}
         const options=orders.map(order=>{
@@ -379,13 +379,14 @@
     }
     async function selectWorkcalDay(dateKey) {
         document.getElementById('workcalCreateForm')?.remove();
+        document.getElementById('workcalScheduleForm')?.remove();
         workcalSelected=dateKey;
         document.querySelectorAll('.workcal-day').forEach(button=>button.classList.toggle('selected',button.dataset.date===dateKey));
         renderWorkcalDay(dateKey);
     }
     function renderWorkcalForm(dateKey) {
         const target=document.getElementById('workcalDetail');
-        if(!target||document.getElementById('workcalCreateForm'))return;
+        if(!target||document.getElementById('workcalCreateForm')||document.getElementById('workcalScheduleForm'))return;
         const defaultDate=dateKey+'T09:00';
         const employeeOptions=workcalStaff.map(user=>'<option value="'+Number(user.id)+'">'+esc(user.displayName)+' · '+esc(user.role)+'</option>').join('');
         target.insertAdjacentHTML('beforeend',`<form class="workcal-create" id="workcalCreateForm">
@@ -478,7 +479,7 @@
                 const today=workcalMoscowToday();
                 workcalSelected=workcalMonthKey(today)===month?workcalDateKey(today):workcalDateKey(new Date(workcalDate.getFullYear(),workcalDate.getMonth(),1));
             }
-            if(!document.getElementById('workcalCreateForm'))renderWorkcalDay(workcalSelected);
+            if(!document.getElementById('workcalCreateForm')&&!document.getElementById('workcalScheduleForm'))renderWorkcalDay(workcalSelected);
             renderWorkcalTasks();
         }catch(error){
             if(requestSequence!==workcalLoadSequence)return;
@@ -486,7 +487,7 @@
             if(grid)grid.innerHTML='<div class="workcal-empty">'+esc(error.message||'Ошибка загрузки')+'</div>';
         }
     }
-    document.getElementById('workcalPrev')?.addEventListener('click',()=>{document.getElementById('workcalCreateForm')?.remove();workcalDate=new Date(workcalDate.getFullYear(),workcalDate.getMonth()-1,1);loadWorkspaceCalendar();});
+    document.getElementById('workcalPrev')?.addEventListener('click',()=>{document.getElementById('workcalCreateForm')?.remove();document.getElementById('workcalScheduleForm')?.remove();workcalDate=new Date(workcalDate.getFullYear(),workcalDate.getMonth()-1,1);loadWorkspaceCalendar();});
     document.getElementById('workcalNext')?.addEventListener('click',()=>{document.getElementById('workcalCreateForm')?.remove();workcalDate=new Date(workcalDate.getFullYear(),workcalDate.getMonth()+1,1);loadWorkspaceCalendar();});
     document.getElementById('workcalToday')?.addEventListener('click',()=>{workcalDate=workcalMoscowToday();workcalSelected=workcalDateKey(workcalDate);loadWorkspaceCalendar();});
     let loading = false;
