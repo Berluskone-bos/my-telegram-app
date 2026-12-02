@@ -488,8 +488,8 @@
         }
     }
     document.getElementById('workcalPrev')?.addEventListener('click',()=>{document.getElementById('workcalCreateForm')?.remove();document.getElementById('workcalScheduleForm')?.remove();workcalDate=new Date(workcalDate.getFullYear(),workcalDate.getMonth()-1,1);loadWorkspaceCalendar();});
-    document.getElementById('workcalNext')?.addEventListener('click',()=>{document.getElementById('workcalCreateForm')?.remove();workcalDate=new Date(workcalDate.getFullYear(),workcalDate.getMonth()+1,1);loadWorkspaceCalendar();});
-    document.getElementById('workcalToday')?.addEventListener('click',()=>{workcalDate=workcalMoscowToday();workcalSelected=workcalDateKey(workcalDate);loadWorkspaceCalendar();});
+    document.getElementById('workcalNext')?.addEventListener('click',()=>{document.getElementById('workcalCreateForm')?.remove();document.getElementById('workcalScheduleForm')?.remove();workcalDate=new Date(workcalDate.getFullYear(),workcalDate.getMonth()+1,1);loadWorkspaceCalendar();});
+    document.getElementById('workcalToday')?.addEventListener('click',()=>{document.getElementById('workcalCreateForm')?.remove();document.getElementById('workcalScheduleForm')?.remove();workcalDate=workcalMoscowToday();workcalSelected=workcalDateKey(workcalDate);loadWorkspaceCalendar();});
     let loading = false;
     window.loadAdminDashboard = async function loadAdminDashboard() {
         if (loading) return;
