@@ -161,7 +161,8 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
             if (order.user_id) {
                 const [year, month, day] = deliveryDate.split('-');
                 const paid = ['PAID', 'SUCCESS', 'SUCCEEDED', 'COMPLETED'].includes(String(order.payment_status || '').toUpperCase());
-                const paymentText = paid ? 'заказ оплачен' : 'при получении';
+                const paymentMethod = String(order.payment || 'cash').toLowerCase();
+                const paymentText = paid ? 'заказ оплачен' : (paymentMethod === 'cash' ? 'при получении' : (paymentMethod === 'card' ? 'перевод на карту' : 'ожидается онлайн-оплата'));
                 const orderNumber = order.order_number || ('AP-' + id);
                 const message =
                     'Здравствуйте!\n\n' +
