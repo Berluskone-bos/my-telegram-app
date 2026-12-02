@@ -156,7 +156,7 @@ test('рабочий календарь: задачи видны назначе�
         ['client-order-scheduled:' + orderId + ':' + futureDate + ':' + rescheduleDate]
     );
     assert.equal(movedNotice.rowCount, 1, 'changing the date must queue a new customer confirmation');
-    assert.match(movedNotice.rows[0].payload.text, new RegExp(rescheduleDate.split('-').reverse().join('\\\\.')));
+    assert.ok(movedNotice.rows[0].payload.text.includes(rescheduleDate.split('-').reverse().join('.')));
     const notice = await pool.query(
         "SELECT payload FROM notification_outbox WHERE dedup_key = $1",
         ['client-order-scheduled:' + orderId + ':none:' + futureDate]
