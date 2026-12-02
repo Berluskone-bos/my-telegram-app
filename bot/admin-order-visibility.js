@@ -5,7 +5,7 @@ const OPERATOR_LIST_FIELDS = Object.freeze([
 ]);
 const OPERATOR_DETAIL_FIELDS = Object.freeze([
     'id', 'order_number', 'phone', 'address', 'items', 'total', 'payment', 'comment',
-    'status', 'delivery_type', 'created_at'
+    'status', 'delivery_type', 'created_at', 'scheduled_delivery_date'
 ]);
 // Warehouse can prepare and hand over orders, but does not have sales.view.
 // Keep financial amounts out of both list and detail API responses.
