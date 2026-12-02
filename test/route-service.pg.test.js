@@ -80,6 +80,23 @@ test('маршрут из 4 заказов: порядок по времени �
         'a future-scheduled order cannot be assigned to a courier before its Moscow delivery date'
     );
 
+    const boardScheduled = await mk('12', 'адрес A');
+    for (const status of ['CONFIRMED', 'ASSEMBLING', 'READY_FOR_SHIPMENT']) await db.updateOrderStatus(boardScheduled.id, status);
+    await pool.query(
+        "UPDATE orders SET scheduled_delivery_date = (NOW() AT TIME ZONE 'Europe/Moscow')::date + 1 WHERE id = $1",
+        [boardScheduled.id]
+    );
+    const boardBeforeDate = await db.getOrdersPage(1, 100, 'created_at', 'desc', { excludeFutureScheduled: true });
+    assert.equal(boardBeforeDate.items.some(order => Number(order.id) === Number(boardScheduled.id)), false,
+        'future scheduled orders must be excluded before board pagination');
+    await pool.query(
+        "UPDATE orders SET scheduled_delivery_date = (NOW() AT TIME ZONE 'Europe/Moscow')::date WHERE id = $1",
+        [boardScheduled.id]
+    );
+    const boardOnDate = await db.getOrdersPage(1, 100, 'created_at', 'desc', { excludeFutureScheduled: true });
+    assert.equal(boardOnDate.items.some(order => Number(order.id) === Number(boardScheduled.id)), true,
+        'scheduled orders become visible on their selected Moscow date');
+
     // сборка маршрута
     const out = await svc.buildRoute({ orderIds: [oA.id, oB.id, oC.id, oD.id], courier, notifyAdmin: async (x, options = {}) => {
         await new Promise(resolve => setImmediate(resolve));
