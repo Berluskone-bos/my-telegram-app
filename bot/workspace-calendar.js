@@ -121,7 +121,7 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
         try {
             await client.query('BEGIN');
             const selected = await client.query(
-                `SELECT id, order_number, user_id, user_name, payment, payment_status, status,
+                `SELECT id, order_number, user_id, user_name, payment, payment_status, status, delivery_type,
                         scheduled_delivery_date::text AS "scheduledDate",
                         TO_CHAR(NOW() AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD') AS "today"
                    FROM orders WHERE id = $1 FOR UPDATE`, [id]);
@@ -137,6 +137,10 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
             if (order.scheduledDate === deliveryDate) {
                 await client.query('COMMIT');
                 return res.json({ success: true, unchanged: true, scheduledDate: deliveryDate });
+            }
+            if (order.delivery_type === 'pickup') {
+                await client.query('ROLLBACK');
+                return res.status(409).json({ error: 'Для самовывоза дата курьерской доставки не назначается.' });
             }
             if (!['NEW', 'CONFIRMED', 'ASSEMBLING', 'READY_FOR_SHIPMENT'].includes(order.status)) {
                 await client.query('ROLLBACK');
@@ -249,6 +253,7 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
                                 CASE WHEN $3::boolean THEN o.total::float8 ELSE NULL END AS total
                            FROM orders o
                           WHERE o.status NOT IN ('CANCELLED', 'DELIVERED', 'COMPLETED', 'PICKED_UP')
+                            AND o.delivery_type <> 'pickup'
                             AND (o.scheduled_delivery_date IS NULL OR o.scheduled_delivery_date BETWEEN $1::date AND $2::date)
                           ORDER BY o.scheduled_delivery_date NULLS FIRST, o.created_at, o.id
                           LIMIT 500`,
