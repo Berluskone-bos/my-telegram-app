@@ -326,6 +326,7 @@
             const response=await fetch('/api/admin/workspace/orders/'+encodeURIComponent(orderId)+'/schedule',{method:'PATCH',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({deliveryDate:dateKey})});
             const data=await response.json().catch(()=>({}));
             if(!response.ok)throw new Error(data.error||'Не удалось назначить дату доставки');
+            if(!data.unchanged&&data.notificationQueued===false)alert('Дата сохранена, но у покупателя нет Telegram ID — сообщение с подтверждением отправить не удалось.');
             form?.remove();
             await loadWorkspaceCalendar();
             renderWorkcalDay(dateKey);
