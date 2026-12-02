@@ -50,7 +50,7 @@ test('успешное изменение статуса показывает о
 });
 
 test('единая доска показывает восемь этапов доставки, самовывоз и отдельный исход недоставки', () => {
-    assert.match(adminHtml, /const DELIVERY_PROGRESS_STEPS = \['Новый', 'Подтв\.', 'Сборка', 'К отправке', 'К выдаче', 'В пути', 'Доставлен', 'Не доставлен'\]/);
+    assert.match(adminHtml, /const DELIVERY_PROGRESS_STEPS = \['Новый', 'Подтв\.', 'Сборка', 'Готов к отправке', 'Готов к выдаче', 'В пути', 'Доставлен', 'Не доставлен'\]/);
     assert.match(adminHtml, /NEW: 0, CONFIRMED: 1, ASSEMBLING: 2/);
     assert.match(adminHtml, /READY_FOR_SHIPMENT: 3, READY_FOR_PICKUP: 4/);
     assert.match(adminHtml, /SHIPPING: 5, DELIVERED: 6, COMPLETED: 6, PICKED_UP: 6/);
