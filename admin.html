@@ -1883,7 +1883,7 @@ function applyAdminAccess(me) {
                 const canFulfill = window.adminHasPermission && window.adminHasPermission('orders.fulfill');
                 const pageLimit = document.getElementById('ordersTableWrap').hidden ? BOARD_ORDERS_LIMIT : TABLE_ORDERS_LIMIT;
                 const [ordersResponse, couriers, routes] = await Promise.all([
-                    fetch(`${API_BASE}/api/orders?page=${shopOrdersPage}&limit=${pageLimit}&sort=${shopOrdersSort.sort}&direction=${shopOrdersSort.direction}`),
+                    fetch(`${API_BASE}/api/orders?page=${shopOrdersPage}&limit=${pageLimit}&sort=${shopOrdersSort.sort}&direction=${shopOrdersSort.direction}${document.getElementById('ordersTableWrap').hidden ? '&view=board' : ''}`),
                     canDispatch ? fetch(`${API_BASE}/api/couriers`).then(async response => {
                         const data = await response.json().catch(() => ({}));
                         if (!response.ok) throw new Error(data.error || 'Не удалось загрузить список курьеров');
