@@ -140,6 +140,7 @@ test('рабочий календарь: задачи видны назначе�
     const scheduleResult = await scheduleResponse.json();
     assert.equal(scheduleResult.scheduledDate, futureDate);
     assert.equal(scheduleResult.notificationQueued, true, 'first schedule must queue one customer confirmation');
+    await pool.query("UPDATE orders SET payment = 'online', payment_status = 'PAID' WHERE id = $1", [orderId]);
     const rescheduleDate = (await pool.query(
         "SELECT TO_CHAR((NOW() AT TIME ZONE 'Europe/Moscow')::date + 3, 'YYYY-MM-DD') AS day"
     )).rows[0].day;
@@ -156,6 +157,7 @@ test('рабочий календарь: задачи видны назначе�
         ['client-order-scheduled:' + orderId + ':' + futureDate + ':' + rescheduleDate]
     );
     assert.equal(movedNotice.rowCount, 1, 'changing the date must queue a new customer confirmation');
+    assert.match(movedNotice.rows[0].payload.text, /Оплата: заказ оплачен/);
     assert.ok(movedNotice.rows[0].payload.text.includes(rescheduleDate.split('-').reverse().join('.')));
     const notice = await pool.query(
         "SELECT payload FROM notification_outbox WHERE dedup_key = $1",
