@@ -158,12 +158,15 @@ test('рабочий календарь: задачи видны назначе�
     });
     assert.equal(forbiddenSchedule.status, 403, 'warehouse role cannot schedule customer deliveries');
 
-    const path = '/api/admin/workspace/calendar?month=' + futureDate.slice(0, 7);
+    const path = '/api/admin/workspace/calendar?month=' + month;
     const operatorCalendar = await request(path, operator.cookie);
     assert.equal(operatorCalendar.status, 200);
     assert.equal(operatorCalendar.headers.get('cache-control'), 'no-store');
     const operatorData = await operatorCalendar.json();
-    assert.ok(operatorData.scheduledOrders.some(order => Number(order.id) === Number(orderId)), 'scheduled order must appear on its calendar day');
+    const scheduledCalendar = await request('/api/admin/workspace/calendar?month=' + futureDate.slice(0, 7), operator.cookie);
+    assert.equal(scheduledCalendar.status, 200);
+    const scheduledData = await scheduledCalendar.json();
+    assert.ok(scheduledData.scheduledOrders.some(order => Number(order.id) === Number(orderId)), 'scheduled order must appear on its calendar day');
     assert.ok(operatorData.items.some(item => item.id === operatorTask.id));
     const visibleMeeting = operatorData.items.find(item => item.id === meeting.id);
     assert.ok(visibleMeeting);
