@@ -222,6 +222,16 @@ async function initDB() {
                 ADD COLUMN IF NOT EXISTS bonus_used INT NOT NULL DEFAULT 0;
         `);
 
+        // Планирование доставки и точное время конечного результата (день считается по Москве).
+        await client.query(`
+            ALTER TABLE orders
+                ADD COLUMN IF NOT EXISTS scheduled_delivery_date DATE,
+                ADD COLUMN IF NOT EXISTS delivery_completed_at TIMESTAMPTZ,
+                ADD COLUMN IF NOT EXISTS delivery_failed_at TIMESTAMPTZ;
+            CREATE INDEX IF NOT EXISTS orders_scheduled_delivery_date_idx
+                ON orders (scheduled_delivery_date) WHERE scheduled_delivery_date IS NOT NULL;
+        `);
+
         // Госномер курьера: код его уже читает и пишет (регистрация курьера, команда в курьер-боте), а в схеме колонки не было
         await client.query(`ALTER TABLE couriers ADD COLUMN IF NOT EXISTS license_plate VARCHAR(20)`);
         await client.query(`ALTER TABLE couriers ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ`);
