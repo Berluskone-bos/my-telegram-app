@@ -870,7 +870,13 @@
             #staffModal .staff-create-submit { width: 100%; }
         }
 
-    </style>
+            @media (max-width: 900px) {
+            .board.board-unified { display: block; grid-auto-flow: initial; grid-template-columns: minmax(0,1fr); grid-auto-columns: initial; overflow: visible; }
+            .board.board-unified .bcol-unified .bcol-body { grid-template-columns: minmax(0,1fr); }
+            .delivery-progress-label { font-size: 7px; }
+            .delivery-progress-dot { width: 17px; height: 17px; }
+        }
+</style>
 </head>
 <body>
 <div id="adminAuth">
