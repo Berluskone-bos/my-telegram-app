@@ -2150,7 +2150,7 @@ function applyAdminAccess(me) {
             return new Date(t).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Moscow' });
         }
 
-        const DELIVERY_PROGRESS_STEPS = ['Новый', 'Подтв.', 'Сборка', 'К отправке', 'К выдаче', 'В пути', 'Доставлен', 'Не доставлен'];
+        const DELIVERY_PROGRESS_STEPS = ['Новый', 'Подтв.', 'Сборка', 'Готов к отправке', 'Готов к выдаче', 'В пути', 'Доставлен', 'Не доставлен'];
         function deliveryProgressHtml(order) {
             if (!order) return '';
             const status = String(order.status || 'NEW').toUpperCase();
