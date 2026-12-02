@@ -1486,7 +1486,15 @@ class DBAdapter {
                             END) AS delivery_failed_at,
                         CASE WHEN o.status IN ('DELIVERY_FAILED', 'CANCELLED') THEN
                             (SELECT rs.fail_reason FROM route_stops rs WHERE rs.status IN ('failed', 'cancelled') AND rs.order_id = o.id::text ORDER BY rs.id DESC LIMIT 1)
-                        END AS fail_reason
+                        END AS fail_reason,
+                        COALESCE((
+                            SELECT json_agg(json_build_object(
+                                'status', e.to_status,
+                                'changed_at', e.changed_at
+                            ) ORDER BY e.changed_at, e.id)
+                            FROM order_status_events e
+                            WHERE e.order_id = o.id
+                        ), '[]'::json) AS status_history
                    FROM orders o
                    ${where}
                   ORDER BY o.${orderColumn} ${orderDirection}, o.id DESC
