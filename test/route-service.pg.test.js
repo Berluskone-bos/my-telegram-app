@@ -69,6 +69,34 @@ test('маршрут из 4 заказов: порядок по времени �
     const cancelled = await mk('6', 'адрес A'); await db.updateOrderStatus(cancelled.id, 'CANCELLED');
     await assert.rejects(svc.buildRoute({ orderIds: [cancelled.id], courier }), (e) => e.code === 'CONFLICT');
 
+    const scheduled = await mk('11', 'адрес A');
+    await db.updateOrderStatus(scheduled.id, 'CONFIRMED');
+    await db.updateOrderStatus(scheduled.id, 'ASSEMBLING');
+    await db.updateOrderStatus(scheduled.id, 'READY_FOR_SHIPMENT');
+    await pool.query("UPDATE orders SET scheduled_delivery_date = '2026-11-16'::date WHERE id = $1", [scheduled.id]);
+    await assert.rejects(
+        svc.buildRoute({ orderIds: [scheduled.id], courier }),
+        (e) => e.code === 'CONFLICT' && /запланирован на 16\.11\.2026/.test(e.message),
+        'a future-scheduled order cannot be assigned to a courier before its Moscow delivery date'
+    );
+
+    const boardScheduled = await mk('12', 'адрес A');
+    for (const status of ['CONFIRMED', 'ASSEMBLING', 'READY_FOR_SHIPMENT']) await db.updateOrderStatus(boardScheduled.id, status);
+    await pool.query(
+        "UPDATE orders SET scheduled_delivery_date = (NOW() AT TIME ZONE 'Europe/Moscow')::date + 1 WHERE id = $1",
+        [boardScheduled.id]
+    );
+    const boardBeforeDate = await db.getOrdersPage(1, 100, 'created_at', 'desc', { excludeFutureScheduled: true });
+    assert.equal(boardBeforeDate.items.some(order => Number(order.id) === Number(boardScheduled.id)), false,
+        'future scheduled orders must be excluded before board pagination');
+    await pool.query(
+        "UPDATE orders SET scheduled_delivery_date = (NOW() AT TIME ZONE 'Europe/Moscow')::date WHERE id = $1",
+        [boardScheduled.id]
+    );
+    const boardOnDate = await db.getOrdersPage(1, 100, 'created_at', 'desc', { excludeFutureScheduled: true });
+    assert.equal(boardOnDate.items.some(order => Number(order.id) === Number(boardScheduled.id)), true,
+        'scheduled orders become visible on their selected Moscow date');
+
     // сборка маршрута
     const out = await svc.buildRoute({ orderIds: [oA.id, oB.id, oC.id, oD.id], courier, notifyAdmin: async (x, options = {}) => {
         await new Promise(resolve => setImmediate(resolve));

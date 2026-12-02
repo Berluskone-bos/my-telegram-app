@@ -51,4 +51,8 @@ test('личные задачи доступны всем рабочим рол�
     assert.equal(hasPermission('manager', 'workspace.manage'), true);
     assert.equal(hasPermission('operator', 'workspace.manage'), false);
     assert.equal(hasPermission('warehouse', 'workspace.manage'), false);
+    assert.equal(hasPermission('admin', 'orders.schedule'), true);
+    assert.equal(hasPermission('manager', 'orders.schedule'), true);
+    assert.equal(hasPermission('operator', 'orders.schedule'), true);
+    assert.equal(hasPermission('warehouse', 'orders.schedule'), false);
 });

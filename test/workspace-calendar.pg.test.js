@@ -50,7 +50,10 @@ test('рабочий календарь: задачи видны назначе�
     t.after(async () => {
         server.close();
         if (itemIds.length) await pool.query('DELETE FROM workspace_items WHERE id = ANY($1::bigint[])', [itemIds]);
-        if (orderId) await pool.query('DELETE FROM orders WHERE id = $1', [orderId]);
+        if (orderId) {
+            await pool.query("DELETE FROM notification_outbox WHERE dedup_key LIKE $1", ['client-order-scheduled:' + orderId + ':%']);
+            await pool.query('DELETE FROM orders WHERE id = $1', [orderId]);
+        }
         if (users.length) {
             await pool.query('DELETE FROM admin_sessions WHERE staff_user_id = ANY($1::bigint[])', [users]);
             await pool.query('DELETE FROM admin_users WHERE id = ANY($1::bigint[])', [users]);
@@ -126,11 +129,62 @@ test('рабочий календарь: задачи видны назначе�
     });
     orderId = createdOrder.id;
 
+    const createdAtBeforeSchedule = (await pool.query('SELECT created_at FROM orders WHERE id = $1', [orderId])).rows[0].created_at;
+    const futureDate = (await pool.query(
+        "SELECT TO_CHAR((NOW() AT TIME ZONE 'Europe/Moscow')::date + 2, 'YYYY-MM-DD') AS day"
+    )).rows[0].day;
+    const scheduleResponse = await request('/api/admin/workspace/orders/' + orderId + '/schedule', operator.cookie, {
+        method: 'PATCH', body: JSON.stringify({ deliveryDate: futureDate })
+    });
+    assert.equal(scheduleResponse.status, 200, JSON.stringify(await scheduleResponse.clone().json().catch(() => ({}))));
+    const scheduleResult = await scheduleResponse.json();
+    assert.equal(scheduleResult.scheduledDate, futureDate);
+    assert.equal(scheduleResult.notificationQueued, true, 'first schedule must queue one customer confirmation');
+    await pool.query("UPDATE orders SET payment = 'online', payment_status = 'PAID' WHERE id = $1", [orderId]);
+    const rescheduleDate = (await pool.query(
+        "SELECT TO_CHAR((NOW() AT TIME ZONE 'Europe/Moscow')::date + 3, 'YYYY-MM-DD') AS day"
+    )).rows[0].day;
+    const managerReschedule = await request('/api/admin/workspace/orders/' + orderId + '/schedule', manager.cookie, {
+        method: 'PATCH', body: JSON.stringify({ deliveryDate: rescheduleDate })
+    });
+    assert.equal(managerReschedule.status, 200);
+    assert.equal((await managerReschedule.json()).scheduledDate, rescheduleDate, 'manager can move the delivery date');
+    const storedSchedule = await pool.query('SELECT scheduled_delivery_date::text AS day, created_at FROM orders WHERE id = $1', [orderId]);
+    assert.equal(storedSchedule.rows[0].day, rescheduleDate, 'rescheduled date must be stored as a date');
+    assert.equal(new Date(storedSchedule.rows[0].created_at).getTime(), new Date(createdAtBeforeSchedule).getTime(), 'scheduling must preserve the original creation timestamp');
+    const movedNotice = await pool.query(
+        'SELECT payload FROM notification_outbox WHERE dedup_key = $1',
+        ['client-order-scheduled:' + orderId + ':' + futureDate + ':' + rescheduleDate]
+    );
+    assert.equal(movedNotice.rowCount, 1, 'changing the date must queue a new customer confirmation');
+    assert.match(movedNotice.rows[0].payload.text, /Оплата: заказ оплачен/);
+    assert.ok(movedNotice.rows[0].payload.text.includes(rescheduleDate.split('-').reverse().join('.')));
+    const notice = await pool.query(
+        "SELECT payload FROM notification_outbox WHERE dedup_key = $1",
+        ['client-order-scheduled:' + orderId + ':none:' + futureDate]
+    );
+    assert.equal(notice.rowCount, 1, 'customer notice must be queued in the same transaction');
+    assert.match(notice.rows[0].payload.text, /Дата доставки:/);
+    assert.match(notice.rows[0].payload.text, /Оплата: при получении/);
+    const duplicateSchedule = await request('/api/admin/workspace/orders/' + orderId + '/schedule', manager.cookie, {
+        method: 'PATCH', body: JSON.stringify({ deliveryDate: rescheduleDate })
+    });
+    assert.equal(duplicateSchedule.status, 200);
+    assert.equal((await duplicateSchedule.json()).unchanged, true, 'saving the same date must not send a duplicate notice');
+    const forbiddenSchedule = await request('/api/admin/workspace/orders/' + orderId + '/schedule', warehouse.cookie, {
+        method: 'PATCH', body: JSON.stringify({ deliveryDate: rescheduleDate })
+    });
+    assert.equal(forbiddenSchedule.status, 403, 'warehouse role cannot schedule customer deliveries');
+
     const path = '/api/admin/workspace/calendar?month=' + month;
     const operatorCalendar = await request(path, operator.cookie);
     assert.equal(operatorCalendar.status, 200);
     assert.equal(operatorCalendar.headers.get('cache-control'), 'no-store');
     const operatorData = await operatorCalendar.json();
+    const scheduledCalendar = await request('/api/admin/workspace/calendar?month=' + rescheduleDate.slice(0, 7), operator.cookie);
+    assert.equal(scheduledCalendar.status, 200);
+    const scheduledData = await scheduledCalendar.json();
+    assert.ok(scheduledData.scheduledOrders.some(order => Number(order.id) === Number(orderId)), 'scheduled order must appear on its calendar day');
     assert.ok(operatorData.items.some(item => item.id === operatorTask.id));
     const visibleMeeting = operatorData.items.find(item => item.id === meeting.id);
     assert.ok(visibleMeeting);

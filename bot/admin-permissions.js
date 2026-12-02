@@ -2,8 +2,8 @@
 
 const ROLE_PERMISSIONS = Object.freeze({
     admin: Object.freeze(['*']),
-    manager: Object.freeze(['dashboard.view','orders.view','orders.process','customers.view','sales.view','workspace.view','workspace.manage','workspace.update_self']),
-    operator: Object.freeze(['dashboard.view','orders.view','orders.process','routes.manage','workspace.view','workspace.update_self']),
+    manager: Object.freeze(['dashboard.view','orders.view','orders.process','customers.view','sales.view','workspace.view','workspace.manage','workspace.update_self','orders.schedule']),
+    operator: Object.freeze(['dashboard.view','orders.view','orders.process','routes.manage','workspace.view','workspace.update_self','orders.schedule']),
     warehouse: Object.freeze(['dashboard.view','orders.view','orders.fulfill','products.view','inventory.view','inventory.manage','workspace.view','workspace.update_self'])
 });
 const ROLE_LABELS = Object.freeze({

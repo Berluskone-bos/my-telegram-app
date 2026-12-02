@@ -2,6 +2,12 @@
 
 const { requirePermission, hasPermission } = require('./admin-permissions');
 
+function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+}
+
 const KINDS = new Set(['task', 'meeting', 'contract', 'logistics', 'kpi', 'note']);
 const STATUSES = new Set(['planned', 'in_progress', 'done', 'cancelled']);
 const PRIORITIES = new Set(['low', 'normal', 'high', 'urgent']);
@@ -105,6 +111,88 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
         }
     });
 
+    // Назначение даты доставки — отдельное действие над заказом, не задача сотрудника.
+    app.patch('/api/admin/workspace/orders/:id/schedule', verifyAdmin, requirePermission('orders.schedule'), async (req, res) => {
+        const id = positiveId(req.params.id);
+        const deliveryDate = req.body && req.body.deliveryDate;
+        if (!id) return res.status(400).json({ error: 'Некорректный номер заказа.' });
+        if (!validDate(deliveryDate)) return res.status(400).json({ error: 'Укажите дату в формате YYYY-MM-DD.' });
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const selected = await client.query(
+                `SELECT id, order_number, user_id, user_name, payment, payment_status, status, delivery_type,
+                        scheduled_delivery_date::text AS "scheduledDate",
+                        TO_CHAR(NOW() AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD') AS "today"
+                   FROM orders WHERE id = $1 FOR UPDATE`, [id]);
+            if (!selected.rowCount) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({ error: 'Заказ не найден.' });
+            }
+            const order = selected.rows[0];
+            if (deliveryDate < order.today) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ error: 'Нельзя назначить доставку на прошедшую дату.' });
+            }
+            if (order.scheduledDate === deliveryDate) {
+                await client.query('COMMIT');
+                return res.json({ success: true, unchanged: true, scheduledDate: deliveryDate });
+            }
+            if (order.delivery_type === 'pickup') {
+                await client.query('ROLLBACK');
+                return res.status(409).json({ error: 'Для самовывоза дата курьерской доставки не назначается.' });
+            }
+            if (!['NEW', 'CONFIRMED', 'ASSEMBLING', 'READY_FOR_SHIPMENT'].includes(order.status)) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({ error: 'Для этого заказа уже начался этап доставки. Изменить дату сейчас нельзя.' });
+            }
+            const activeStop = await client.query(
+                `SELECT 1 FROM route_stops
+                  WHERE order_id = $1::text AND status IN ('pending', 'accepted', 'in_progress')
+                  LIMIT 1`, [String(id)]);
+            if (activeStop.rowCount) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({ error: 'Заказ уже включён в активный маршрут. Сначала снимите его с маршрута.' });
+            }
+            await client.query(
+                'UPDATE orders SET scheduled_delivery_date = $1::date WHERE id = $2',
+                [deliveryDate, id]);
+            let notificationQueued = false;
+            if (order.user_id) {
+                const [year, month, day] = deliveryDate.split('-');
+                const paid = ['PAID', 'SUCCESS', 'SUCCEEDED', 'COMPLETED'].includes(String(order.payment_status || '').toUpperCase());
+                const paymentMethod = String(order.payment || 'cash').toLowerCase();
+                const paymentText = paid ? 'заказ оплачен' : (paymentMethod === 'cash' ? 'при получении' : (paymentMethod === 'card' ? 'перевод на карту' : 'ожидается онлайн-оплата'));
+                const orderNumber = order.order_number || ('AP-' + id);
+                const message =
+                    'Здравствуйте!\n\n' +
+                    'Ваш заказ ' + escapeHtml(orderNumber) + ' успешно оформлен.\n\n' +
+                    'Дата доставки: ' + day + '.' + month + '.' + year + '\n' +
+                    'Оплата: ' + paymentText + '\n\n' +
+                    'Дата доставки согласована с менеджером Автопромойл.\n\n' +
+                    'В выбранный день мы доставим ваш заказ по указанному адресу. Перед приездом курьер свяжется с вами.\n\n' +
+                    'Спасибо, что выбрали Автопромойл!\n\n' +
+                    'Формула, которой доверяет двигатель.';
+                const dedupKey = 'client-order-scheduled:' + id + ':' + (order.scheduledDate || 'none') + ':' + deliveryDate;
+                await client.query(
+                    `INSERT INTO notification_outbox (bot, method, payload, dedup_key, status, next_attempt_at)
+                     VALUES ('client', 'sendMessage', $1::jsonb, $2, 'pending', NOW())
+                     ON CONFLICT (dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING
+                     RETURNING id`,
+                    [JSON.stringify({ chat_id: String(order.user_id), text: message, parse_mode: 'HTML' }), dedupKey]);
+                notificationQueued = true;
+            }
+            await client.query('COMMIT');
+            return res.json({ success: true, scheduledDate: deliveryDate, notificationQueued });
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => {});
+            console.error('[WORKSPACE SCHEDULE DELIVERY]', String(error.code || error.name || 'unknown').slice(0, 40));
+            return res.status(500).json({ error: 'Не удалось назначить дату доставки.' });
+        } finally {
+            client.release();
+        }
+    });
+
     app.get('/api/admin/workspace/calendar', verifyAdmin, requirePermission('workspace.view'), async (req, res) => {
         const month = req.query.month;
         if (!validMonth(month)) return res.status(400).json({ error: 'Укажите месяц в формате YYYY-MM.' });
@@ -113,9 +201,10 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
         const toDate = new Date(Date.UTC(year, monthNumber, 0));
         const to = toDate.toISOString().slice(0, 10);
         const canManage = hasPermission(req.admin && req.admin.role, 'workspace.manage');
+        const canSchedule = hasPermission(req.admin && req.admin.role, 'orders.schedule');
         const canSeeSales = hasPermission(req.admin && req.admin.role, 'sales.view');
         try {
-            const [orders, stock, items] = await Promise.all([
+            const [orders, stock, items, scheduleOrders] = await Promise.all([
                 pool.query(
                     `SELECT TO_CHAR(((o.created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Europe/Moscow')::date, 'YYYY-MM-DD') AS day,
                             COUNT(*)::int AS orders,
@@ -156,7 +245,25 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
                         AND ($3::boolean OR w.assigned_to = $4 OR (w.kind <> 'task' AND w.company_visible = TRUE))
                       ORDER BY CASE WHEN w.kind = 'task' THEN w.due_at ELSE COALESCE(w.starts_at, w.due_at) END, w.priority DESC, w.id`,
                     [from, to, canManage, req.admin.userId || null, canSeeSales]
-                )
+                ),
+                canSchedule
+                    ? pool.query(
+                        `SELECT o.id, o.order_number AS "orderNumber", o.user_name AS "userName",
+                                o.status, o.delivery_type AS "deliveryType", o.payment, o.payment_status AS "paymentStatus",
+                                o.address, o.scheduled_delivery_date::text AS "scheduledDate",
+                                CASE WHEN $2::boolean THEN o.total::float8 ELSE NULL END AS total
+                           FROM orders o
+                          WHERE o.status IN ('NEW', 'CONFIRMED', 'ASSEMBLING', 'READY_FOR_SHIPMENT')
+                            AND o.delivery_type <> 'pickup'
+                            AND (o.scheduled_delivery_date IS NULL OR o.scheduled_delivery_date <= $1::date)
+                            AND NOT EXISTS (
+                                SELECT 1 FROM route_stops rs
+                                 WHERE rs.order_id = o.id::text AND rs.status IN ('pending', 'accepted', 'in_progress')
+                            )
+                          ORDER BY o.scheduled_delivery_date NULLS FIRST, o.created_at, o.id
+                          LIMIT 500`,
+                        [to, canSeeSales])
+                    : Promise.resolve({ rows: [] })
             ]);
             const dayMap = new Map();
             for (const row of orders.rows) dayMap.set(row.day, {
@@ -199,7 +306,7 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
                 }
             }
             res.set('Cache-Control', 'no-store');
-            return res.json({ month, from, to, days: [...dayMap.values()], items: items.rows });
+            return res.json({ month, from, to, days: [...dayMap.values()], items: items.rows, availableOrders: scheduleOrders.rows, scheduledOrders: scheduleOrders.rows.filter(order => order.scheduledDate && order.scheduledDate >= from && order.scheduledDate <= to) });
         } catch (error) {
             console.error('[WORKSPACE CALENDAR]', String(error.code || error.name || 'unknown').slice(0, 40));
             return res.status(500).json({ error: 'Не удалось загрузить рабочий календарь.' });

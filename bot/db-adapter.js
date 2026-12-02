@@ -1033,7 +1033,7 @@ class DBAdapter {
             // Заказ тоже становится «Не доставлен» (раньше оставался «В пути» и в админке ничего не менялось).
             // Заказ уже заблокирован выше; отменённый и доставленный сюда не попадут (остановка не in_progress).
             await client.query(
-                `UPDATE orders SET status = 'DELIVERY_FAILED'
+                `UPDATE orders SET status = 'DELIVERY_FAILED', delivery_failed_at = NOW()
                   WHERE status = 'SHIPPING'
                     AND ((NULLIF($1::text, '') IS NOT NULL AND id::text = NULLIF($1::text, ''))
                       OR (NULLIF($2::text, '') IS NOT NULL AND order_number = NULLIF($2::text, '')))`,
@@ -1146,7 +1146,7 @@ class DBAdapter {
                     return { status: 'forbidden' };
                 }
                 await client.query(
-                    "UPDATE orders SET status = 'COMPLETED', stock_deducted = false WHERE id = $1",
+                    "UPDATE orders SET status = 'COMPLETED', stock_deducted = false, delivery_completed_at = COALESCE(delivery_completed_at, NOW()), delivery_failed_at = NULL WHERE id = $1",
                     [order.id]);
                 await this._grantReferralBonus(client, order);
             }
@@ -1436,23 +1436,59 @@ class DBAdapter {
     // Заказы
     // ───────────────────────────────────────────
 
-    async getOrdersPage(page = 1, limit = 50, sort = 'created_at', direction = 'desc') {
+    async getOrdersPage(page = 1, limit = 50, sort = 'created_at', direction = 'desc', options = {}) {
         const safePage = Math.max(1, Math.min(100000, Number.parseInt(page, 10) || 1));
         const safeLimit = Math.max(1, Math.min(100, Number.parseInt(limit, 10) || 50));
         const offset = (safePage - 1) * safeLimit;
         const orderColumn = sort === 'id' ? 'id' : 'created_at';
         const orderDirection = String(direction).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+        // На рабочей доске показываем запланированные заказы только в выбранный день доставки.
+        const where = options && options.excludeFutureScheduled
+            ? `WHERE (o.scheduled_delivery_date IS NULL OR o.scheduled_delivery_date <= (NOW() AT TIME ZONE 'Europe/Moscow')::date)
+               AND (
+                    o.status NOT IN ('DELIVERED', 'COMPLETED', 'PICKED_UP', 'DELIVERY_FAILED')
+                    OR (
+                        o.status IN ('DELIVERED', 'COMPLETED', 'PICKED_UP')
+                        AND (COALESCE(
+                            o.delivery_completed_at,
+                            (SELECT rs.delivered_at AT TIME ZONE current_setting('TimeZone')
+                               FROM route_stops rs
+                              WHERE rs.status = 'delivered' AND rs.order_id = o.id::text
+                              ORDER BY rs.id DESC LIMIT 1),
+                            o.created_at AT TIME ZONE current_setting('TimeZone')
+                        ) AT TIME ZONE 'Europe/Moscow')::date = (NOW() AT TIME ZONE 'Europe/Moscow')::date
+                    )
+                    OR (
+                        o.status = 'DELIVERY_FAILED'
+                        AND (COALESCE(
+                            o.delivery_failed_at,
+                            (SELECT COALESCE(rs.stage_at, rs.created_at AT TIME ZONE current_setting('TimeZone'))
+                               FROM route_stops rs
+                              WHERE rs.status = 'failed' AND rs.order_id = o.id::text
+                              ORDER BY rs.id DESC LIMIT 1),
+                            o.created_at AT TIME ZONE current_setting('TimeZone')
+                        ) AT TIME ZONE 'Europe/Moscow')::date = (NOW() AT TIME ZONE 'Europe/Moscow')::date
+                    )
+               )`
+            : '';
         const [count, rows] = await Promise.all([
-            pool.query('SELECT COUNT(*)::int AS total FROM orders'),
+            pool.query(`SELECT COUNT(*)::int AS total FROM orders o ${where}`),
             pool.query(
                 `SELECT o.id, o.order_number, o.user_name, o.phone, o.total, o.status, o.delivery_type, o.created_at,
-                        CASE WHEN o.status IN ('DELIVERED', 'COMPLETED') THEN
-                            (SELECT rs.delivered_at FROM route_stops rs WHERE rs.status = 'delivered' AND rs.order_id = o.id::text ORDER BY rs.id DESC LIMIT 1)
-                        END AS delivery_completed_at,
+                        o.scheduled_delivery_date,
+                        COALESCE(o.delivery_completed_at,
+                            CASE WHEN o.status IN ('DELIVERED', 'COMPLETED', 'PICKED_UP') THEN
+                                (SELECT rs.delivered_at FROM route_stops rs WHERE rs.status = 'delivered' AND rs.order_id = o.id::text ORDER BY rs.id DESC LIMIT 1)
+                            END) AS delivery_completed_at,
+                        COALESCE(o.delivery_failed_at,
+                            CASE WHEN o.status = 'DELIVERY_FAILED' THEN
+                                (SELECT COALESCE(rs.stage_at, rs.created_at) FROM route_stops rs WHERE rs.status = 'failed' AND rs.order_id = o.id::text ORDER BY rs.id DESC LIMIT 1)
+                            END) AS delivery_failed_at,
                         CASE WHEN o.status IN ('DELIVERY_FAILED', 'CANCELLED') THEN
                             (SELECT rs.fail_reason FROM route_stops rs WHERE rs.status IN ('failed', 'cancelled') AND rs.order_id = o.id::text ORDER BY rs.id DESC LIMIT 1)
                         END AS fail_reason
                    FROM orders o
+                   ${where}
                   ORDER BY o.${orderColumn} ${orderDirection}, o.id DESC
                   LIMIT $1 OFFSET $2`,
                 [safeLimit, offset]
@@ -1680,7 +1716,9 @@ class DBAdapter {
             // Товар доставлен: остаток больше не «наш», флаг снимаем — повторного возврата быть не может.
             await client.query(
                 `UPDATE orders SET status = $1::text,
-                        stock_deducted = CASE WHEN $1::text IN ('DELIVERED', 'COMPLETED', 'PICKED_UP') THEN false ELSE stock_deducted END
+                        stock_deducted = CASE WHEN $1::text IN ('DELIVERED', 'COMPLETED', 'PICKED_UP') THEN false ELSE stock_deducted END,
+                        delivery_completed_at = CASE WHEN $1::text = 'PICKED_UP' THEN COALESCE(delivery_completed_at, NOW()) ELSE delivery_completed_at END,
+                        delivery_failed_at = CASE WHEN $1::text = 'READY_FOR_SHIPMENT' THEN NULL ELSE delivery_failed_at END
                   WHERE id = $2`, [status, id]);
             if (status === 'CANCELLED') {
                 if (!['DELIVERED', 'COMPLETED'].includes(o.status)) await this._restoreStock(client, o);
