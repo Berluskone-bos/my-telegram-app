@@ -1739,7 +1739,7 @@ function registerCourierRoutes(app) {
             const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
             const sort = req.query.sort === 'id' ? 'id' : 'created_at';
             const direction = req.query.direction === 'asc' ? 'asc' : 'desc';
-            const result = await db.getOrdersPage(page, limit, sort, direction);
+            const result = await db.getOrdersPage(page, limit, sort, direction, { excludeFutureScheduled: req.query.view === 'board' });
             result.items = result.items.map(order => filterOrderListItem(order, req.admin && req.admin.role));
             res.set('Cache-Control', 'no-store');
             res.json(result);
