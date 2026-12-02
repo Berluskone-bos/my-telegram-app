@@ -137,7 +137,7 @@ class Notifier {
         let text = `<b>Заказ ${escapeHtml(orderNumber)}</b>\n\n`;
         text += `Ваш заказ <b>${statusText}</b>.\n`;
         if (reason) text += `Причина: ${escapeHtml(reason)}\n`;
-        text += '\nСпасибо за покупку!';
+        text += 'Спасибо за покупку!';
 
         return this._send(this.clientBotBase, clientChatId, text);
     }
