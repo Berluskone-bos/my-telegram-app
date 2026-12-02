@@ -658,27 +658,25 @@ function buildCustomerOrderMessage(orderId, order) {
 function buildAdminOrderMessage(orderId, order) {
     const zoneName = order.zone === 'spb' ? 'Санкт-Петербург (КАД)' : 'Ленинградская область';
 
-    const addressLines = [order.address];
-    if (order.city || order.street || order.house) {
-        addressLines.push([
-            order.city && `г. ${order.city}`,
-            order.street && `ул. ${order.street}`,
-            order.house && `д. ${order.house}`,
-            order.building && `корп. ${order.building}`,
-            order.structure && `стр. ${order.structure}`,
-            order.letter && `лит. ${order.letter}`,
-            order.entrance && `подъезд ${order.entrance}`,
-            order.floor && `этаж ${order.floor}`,
-            order.apartment && `кв. ${order.apartment}`
-        ].filter(Boolean).join(', '));
-    }
+    const structuredAddress = [
+        order.city && `г. ${order.city}`,
+        order.street && `ул. ${order.street}`,
+        order.house && `д. ${order.house}`,
+        order.building && `корп. ${order.building}`,
+        order.structure && `стр. ${order.structure}`,
+        order.letter && `лит. ${order.letter}`,
+        order.entrance && `подъезд ${order.entrance}`,
+        order.floor && `этаж ${order.floor}`,
+        order.apartment && `кв. ${order.apartment}`
+    ].filter(Boolean).join(', ');
+    const address = order.address || structuredAddress || 'Не указан';
 
     // №9 — единый формат номера с префиксом AP-
     let msg =
         `<b>НОВЫЙ ЗАКАЗ #${escapeHtml('AP-' + orderId)}</b>\n\n` +
         `<b>Клиент:</b> ${escapeHtml(order.userName || 'Не указано')}\n` +
         `<b>Телефон:</b> ${escapeHtml(order.phone)}\n` +
-        `<b>Адрес:</b> ${addressLines.map(escapeHtml).join('\n')}\n` +
+        `<b>Адрес:</b> ${escapeHtml(address)}\n` +
         `<b>Зона:</b> ${escapeHtml(zoneName)}\n` +
         `<b>Способ:</b> ${escapeHtml(deliveryLabel(order.deliveryType))}\n\n` +
         `<b>Товары:</b>\n${buildItemsList(order.items)}\n\n` +
