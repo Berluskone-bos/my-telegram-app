@@ -49,15 +49,19 @@ test('успешное изменение статуса показывает о
     assert.match(adminHtml, /if \(confirm\('Отменить заказ '/);
 });
 
-test('единая доска показывает восемь этапов доставки, самовывоз и отдельный исход недоставки', () => {
-    assert.match(adminHtml, /const DELIVERY_PROGRESS_STEPS = \['Новый', 'Подтв\.', 'Сборка', 'Готов к отправке', 'Готов к выдаче', 'В пути', 'Доставлен', 'Не доставлен'\]/);
-    assert.match(adminHtml, /NEW: 0, CONFIRMED: 1, ASSEMBLING: 2/);
-    assert.match(adminHtml, /READY_FOR_SHIPMENT: 3, READY_FOR_PICKUP: 4/);
-    assert.match(adminHtml, /SHIPPING: 5, DELIVERED: 6, COMPLETED: 6, PICKED_UP: 6/);
-    assert.match(adminHtml, /DELIVERY_FAILED: 7/);
+test('курьерская доставка и самовывоз имеют отдельные полные этапы с временем фиксации', () => {
+    assert.match(adminHtml, /label: 'Готов к отправке'/);
+    assert.match(adminHtml, /label: 'Готов к выдаче'/);
+    assert.match(adminHtml, /label: 'Подтверждён'/);
+    assert.match(adminHtml, /label: 'Выдан'/);
+    assert.match(adminHtml, /statuses: \['DELIVERY_FAILED'\]/);
+    assert.match(adminHtml, /status_history/);
+    assert.match(adminHtml, /delivery-progress-time/);
+    assert.match(adminHtml, /Europe\/Moscow/);
     assert.match(adminHtml, /deliveryProgressHtml\(o\)/);
     assert.match(adminHtml, /board\.classList\.add\('board-unified'\)/);
     assert.match(adminHtml, /bcol-unified/);
     assert.match(adminHtml, /is-failed/);
+    assert.match(adminHtml, /minmax\(390px, 1fr\)/);
     assert.match(adminHtml, /prefers-reduced-motion: reduce/);
 });
