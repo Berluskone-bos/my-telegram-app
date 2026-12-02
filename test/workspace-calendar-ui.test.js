@@ -67,3 +67,13 @@ test('форма создания содержит только семь сог�
     for (const field of ['name="location"', 'name="counterparty"', 'name="amount"', 'name="metricName"', 'name="metricValue"', 'name="metricTarget"', 'companyVisible:form.elements']) assert.ok(!form.includes(field), field);
     assert.ok(dashboard.includes('.workcal-create{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))'));
 });
+
+test('календарь связывает заказ с датой доставки и позволяет назначить или перенести её', () => {
+    assert.ok(dashboard.includes("window.adminHasPermission('orders.schedule')"));
+    assert.ok(dashboard.includes('data-open-scheduled-order'));
+    assert.ok(dashboard.includes('/api/admin/workspace/orders/'));
+    assert.ok(dashboard.includes('scheduledOrders'));
+    assert.ok(calendarApi.includes("app.patch('/api/admin/workspace/orders/:id/schedule'"));
+    assert.ok(calendarApi.includes('UPDATE orders SET scheduled_delivery_date = $1::date'));
+    assert.ok(calendarApi.includes('notification_outbox'));
+});
