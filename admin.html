@@ -2072,7 +2072,8 @@ function applyAdminAccess(me) {
                     <p><strong>Товары:</strong></p>
                     ${items.length === 0 ? '<p style="color:var(--muted)">Нет данных</p>' : items.map(i => `<p>- ${esc(i.name || '')} (${esc(i.volume || '')}) x ${Number(i.qty) || 1}${canSeeOrderMoney ? ' = ' + (((i.price||0)*(i.qty||1)).toLocaleString() + ' руб.') : ''}</p>`).join('')}
                     ${canSeeOrderMoney ? '<hr style="margin:12px 0;border:none;border-top:1px solid var(--border)"><p><strong>Итого:</strong> ' + (parseFloat(o.total)||0).toLocaleString() + ' руб.</p>' : ''}
-                    <p><strong>Дата:</strong> ${fmtDate(o.created_at)}</p>
+                    <p><strong>Дата создания:</strong> ${fmtDate(o.created_at)}</p>
+                    ${o.scheduled_delivery_date ? '<p><strong>Дата доставки по плану:</strong> ' + esc(String(o.scheduled_delivery_date).slice(0, 10).split('-').reverse().join('.')) + '</p>' : ''}
                 `;
                 openModal('orderModal');
             } catch (e) { console.error('Order detail error:', e); }
