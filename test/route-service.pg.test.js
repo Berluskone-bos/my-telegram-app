@@ -77,6 +77,11 @@ test('маршрут из 4 заказов: порядок по времени �
         'every stage has a timezone-aware timestamp');
     assert.ok(pickupTimeline.rows.every((row, index, rows) => index === 0 || row.changed_at >= rows[index - 1].changed_at),
         'stage timestamps are chronological');
+    const pickupBoardPage = await db.getOrdersPage(1, 100, 'created_at', 'desc');
+    const pickupBoardOrder = pickupBoardPage.items.find(order => Number(order.id) === Number(pickup.id));
+    assert.deepEqual(pickupBoardOrder.status_history.map(event => event.status), [
+        'NEW', 'CONFIRMED', 'ASSEMBLING', 'READY_FOR_PICKUP', 'PICKED_UP'
+    ], 'the board API returns the persisted stage history for timestamp rendering');
     const cancelled = await mk('6', 'адрес A'); await db.updateOrderStatus(cancelled.id, 'CANCELLED');
     await assert.rejects(svc.buildRoute({ orderIds: [cancelled.id], courier }), (e) => e.code === 'CONFLICT');
 
