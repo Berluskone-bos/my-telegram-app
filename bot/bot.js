@@ -658,7 +658,7 @@ function buildCustomerOrderMessage(orderId, order) {
 function buildAdminOrderMessage(orderId, order) {
     const zoneName = order.zone === 'spb' ? 'Санкт-Петербург (КАД)' : 'Ленинградская область';
 
-    const addressBase = String(order.address || '').trim().replace(/\bэт\.?\s*(\d+)\b/gi, 'этаж $1');
+    const addressBase = String(order.address || '').trim().replace(/эт\.?\s*(\d+)/gi, 'этаж $1');
     const addressBaseNormalized = addressBase.toLocaleLowerCase('ru').replace(/ё/g, 'е');
     const addressParts = [
         { text: order.city && `г. ${order.city}`, patterns: [order.city] },
