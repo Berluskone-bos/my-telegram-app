@@ -48,3 +48,14 @@ test('успешное изменение статуса показывает о
     assert.match(adminHtml, /if \(to === 'DELIVERED' && !confirm\(/);
     assert.match(adminHtml, /if \(confirm\('Отменить заказ '/);
 });
+
+test('карточка курьерского заказа показывает прогресс по реальным статусам', () => {
+    assert.match(adminHtml, /const DELIVERY_PROGRESS_STEPS = \['Новый', 'Подтв\.', 'Сборка', 'Готов', 'В пути', 'Доставлен'\]/);
+    assert.match(adminHtml, /NEW: 0, CONFIRMED: 1, ASSEMBLING: 2/);
+    assert.match(adminHtml, /READY_FOR_SHIPMENT: 3, SHIPPING: 4/);
+    assert.match(adminHtml, /DELIVERY_FAILED: 4, DELIVERED: 5, COMPLETED: 5/);
+    assert.match(adminHtml, /if \(!order \|\| order\.delivery_type === 'pickup'\) return ''/);
+    assert.match(adminHtml, /deliveryProgressHtml\(o\)/);
+    assert.match(adminHtml, /Заказ отменён/);
+    assert.match(adminHtml, /prefers-reduced-motion: reduce/);
+});
