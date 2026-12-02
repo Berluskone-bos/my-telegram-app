@@ -196,6 +196,7 @@
     const WORKCAL_DAYS = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
     const WORKCAL_MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
     const workcalCanManage = () => typeof window.adminHasPermission === 'function' && window.adminHasPermission('workspace.manage');
+    const workcalCanSchedule = () => typeof window.adminHasPermission === 'function' && window.adminHasPermission('orders.schedule');
     const workcalCanUpdate = () => typeof window.adminHasPermission === 'function' && window.adminHasPermission('workspace.update_self');
     function workcalMoscowToday() {
         const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
@@ -205,7 +206,7 @@
     let workcalDate = workcalMoscowToday();
     let workcalSelected = null;
     let workcalOpenedItemId = null;
-    let workcalData = { days: [], items: [] };
+    let workcalData = { days: [], items: [], availableOrders: [], scheduledOrders: [] };
     let workcalStaff = [];
     let workcalLoadSequence = 0;
     const workcalDateKey = date => date.getFullYear() + '-' + String(date.getMonth()+1).padStart(2,'0') + '-' + String(date.getDate()).padStart(2,'0');
@@ -252,14 +253,15 @@
             const weekend=date.getDay()===0||date.getDay()===6;
             const summary=dayMap.get(key)||{};
             const items=itemMap.get(key)||[];
+            const scheduled=(workcalData.scheduledOrders||[]).filter(order=>order.scheduledDate===key);
             const taskCount=items.filter(x=>x.kind==='task'&&x.status!=='cancelled').length;
             const eventCount=items.filter(x=>x.kind!=='task'&&x.status!=='cancelled').length;
-            const tooltip=[(summary.orders||0)+' заказов',(summary.revenue==null?'Выручка скрыта':workcalFmtMoney(summary.revenue)),'Новых: '+(summary.newOrders||0),'В доставке: '+(summary.shipping||0),'Доставлено: '+(summary.delivered||0),'Отменено: '+(summary.cancelled||0),'Складских движений: '+(summary.stockMovements||0),'Задач: '+taskCount,'Событий: '+eventCount].join(' · ');
-            const dots=items.filter(x=>x.status!=='cancelled').slice(0,7).map(x=>'<i class="workcal-dot '+esc(x.kind)+'"></i>').join('');
+            const tooltip=[(summary.orders||0)+' заказов',(summary.revenue==null?'Выручка скрыта':workcalFmtMoney(summary.revenue)),'Новых: '+(summary.newOrders||0),'В доставке: '+(summary.shipping||0),'Доставлено: '+(summary.delivered||0),'Отменено: '+(summary.cancelled||0),'Доставок по плану: '+scheduled.length,'Складских движений: '+(summary.stockMovements||0),'Задач: '+taskCount,'Событий: '+eventCount].join(' · ');
+            const dots=items.filter(x=>x.status!=='cancelled').slice(0,7).map(x=>'<i class="workcal-dot '+esc(x.kind)+'"></i>').join('')+scheduled.slice(0,7).map(()=>'<i class="workcal-dot order-scheduled"></i>').join('');
             const metrics=(summary.orders||summary.revenue!=null)?'<span>'+integer.format(summary.orders||0)+' зак.</span><span>'+(summary.revenue==null?'—':workcalFmtMoney(summary.revenue))+'</span>':'<span>—</span>';
-            const hoverItems=items.filter(x=>x.status!=='cancelled').slice(0,6).map(x=>'<span class="workcal-hover-line">'+esc(WORKCAL_KINDS[x.kind]||x.kind)+': '+esc(x.title)+'</span>').join('');
-            const hover='<span><b>'+esc(workcalFmtDate(key))+'</b></span><span>Заказы: '+integer.format(summary.orders||0)+' · Новые: '+integer.format(summary.newOrders||0)+'</span><span>Доставка: '+integer.format(summary.shipping||0)+' · Доставлено: '+integer.format(summary.delivered||0)+'</span><span>Отменено: '+integer.format(summary.cancelled||0)+' · Выручка: '+(summary.revenue==null?'—':esc(workcalFmtMoney(summary.revenue)))+'</span><span>Склад: '+integer.format(summary.stockMovements||0)+' движ. · −'+integer.format(summary.qtyOut||0)+' / +'+integer.format(summary.qtyIn||0)+' шт.</span>'+(hoverItems||'<span>Задач и событий нет</span>');
-            html+='<button type="button" class="workcal-day '+(!inMonth?'other ':'')+(weekend?'weekend ':'')+(key===todayKey?'today ':'')+(key===workcalSelected?'selected':'')+'" data-date="'+key+'" title="'+esc(tooltip)+'" aria-label="'+esc(workcalFmtDate(key)+'. '+tooltip)+'"><span class="workcal-daynum">'+date.getDate()+'</span><span class="workcal-daymetrics">'+metrics+'<span>Задач: '+taskCount+' · Событий: '+eventCount+'</span></span><span class="workcal-dots">'+dots+'</span><span class="workcal-hover">'+hover+'</span></button>';
+            const hoverItems=items.filter(x=>x.status!=='cancelled').slice(0,6).map(x=>'<span class="workcal-hover-line">'+esc(WORKCAL_KINDS[x.kind]||x.kind)+': '+esc(x.title)+'</span>').join('')+scheduled.slice(0,6).map(x=>'<span class="workcal-hover-line">Доставка: '+esc(x.orderNumber||('AP-'+x.id))+'</span>').join('');
+            const hover='<span><b>'+esc(workcalFmtDate(key))+'</b></span><span>Заказы: '+integer.format(summary.orders||0)+' · Новые: '+integer.format(summary.newOrders||0)+'</span><span>Доставка: '+integer.format(summary.shipping||0)+' · Доставлено: '+integer.format(summary.delivered||0)+'</span><span>Отменено: '+integer.format(summary.cancelled||0)+' · Выручка: '+(summary.revenue==null?'—':esc(workcalFmtMoney(summary.revenue)))+'</span><span>Склад: '+integer.format(summary.stockMovements||0)+' движ. · −'+integer.format(summary.qtyOut||0)+' / +'+integer.format(summary.qtyIn||0)+' шт.</span>'+(hoverItems||'<span>Задач, событий и доставок нет</span>');
+            html+='<button type="button" class="workcal-day '+(!inMonth?'other ':'')+(weekend?'weekend ':'')+(key===todayKey?'today ':'')+(key===workcalSelected?'selected':'')+'" data-date="'+key+'" title="'+esc(tooltip)+'" aria-label="'+esc(workcalFmtDate(key)+'. '+tooltip)+'"><span class="workcal-daynum">'+date.getDate()+'</span><span class="workcal-daymetrics">'+metrics+'<span>Задач: '+taskCount+' · Событий: '+eventCount+' · Доставок: '+scheduled.length+'</span></span><span class="workcal-dots">'+dots+'</span><span class="workcal-hover">'+hover+'</span></button>';
         }
         grid.innerHTML=html;
         grid.querySelectorAll('button[data-date]').forEach(button=>button.addEventListener('click',()=>selectWorkcalDay(button.dataset.date)));
@@ -270,25 +272,67 @@
         if(!target)return;
         const summary=(workcalData.days||[]).find(x=>x.date===dateKey)||{};
         const items=(workcalData.items||[]).filter(x=>workcalItemDate(x)===dateKey);
+        const scheduledOrders=(workcalData.scheduledOrders||[]).filter(order=>order.scheduledDate===dateKey);
         const tasks=items.filter(x=>x.kind==='task'&&x.status!=='cancelled');
         const completed=tasks.filter(x=>x.status==='done').length;
         const events=items.filter(x=>x.kind!=='task'&&x.status!=='cancelled');
-        let html='<div class="workcal-detail-head"><div class="workcal-detail-title">'+esc(workcalFmtDate(dateKey))+'</div>'+(workcalCanManage()?'<button type="button" class="workcal-action workcal-primary" id="workcalAddTask">+ Новая задача / событие</button>':'')+'</div>';
-        html+='<div class="workcal-daystats"><span class="workcal-stat">Заказы: <b>'+integer.format(summary.orders||0)+'</b></span><span class="workcal-stat">Выручка: <b>'+esc(summary.revenue==null?'—':workcalFmtMoney(summary.revenue))+'</b></span><span class="workcal-stat">Новые: <b>'+integer.format(summary.newOrders||0)+'</b></span><span class="workcal-stat">В доставке: <b>'+integer.format(summary.shipping||0)+'</b></span><span class="workcal-stat">Доставлено: <b>'+integer.format(summary.delivered||0)+'</b></span><span class="workcal-stat">Отменено: <b>'+integer.format(summary.cancelled||0)+'</b></span><span class="workcal-stat">Движения склада: <b>'+integer.format(summary.stockMovements||0)+'</b></span><span class="workcal-stat">Склад −/+ шт.: <b>'+integer.format(summary.qtyOut||0)+' / '+integer.format(summary.qtyIn||0)+'</b></span><span class="workcal-stat">Задачи: <b>'+completed+'/'+tasks.length+'</b></span><span class="workcal-stat">События: <b>'+events.length+'</b></span></div>';
-        if(!items.length)html+='<div class="workcal-empty">На этот день пока нет задач и событий.</div>';
+        let html='<div class="workcal-detail-head"><div class="workcal-detail-title">'+esc(workcalFmtDate(dateKey))+'</div><div class="workcal-detail-actions">'+(workcalCanSchedule()?'<button type="button" class="workcal-action workcal-primary" id="workcalScheduleOrder">+ Назначить доставку</button>':'')+(workcalCanManage()?'<button type="button" class="workcal-action" id="workcalAddTask">+ Новая задача / событие</button>':'')+'</div></div>';
+        html+='<div class="workcal-daystats"><span class="workcal-stat">Заказы: <b>'+integer.format(summary.orders||0)+'</b></span><span class="workcal-stat">Выручка: <b>'+esc(summary.revenue==null?'—':workcalFmtMoney(summary.revenue))+'</b></span><span class="workcal-stat">Новые: <b>'+integer.format(summary.newOrders||0)+'</b></span><span class="workcal-stat">В доставке: <b>'+integer.format(summary.shipping||0)+'</b></span><span class="workcal-stat">Доставлено: <b>'+integer.format(summary.delivered||0)+'</b></span><span class="workcal-stat">Отменено: <b>'+integer.format(summary.cancelled||0)+'</b></span><span class="workcal-stat">Доставок по плану: <b>'+scheduledOrders.length+'</b></span><span class="workcal-stat">Движения склада: <b>'+integer.format(summary.stockMovements||0)+'</b></span><span class="workcal-stat">Склад −/+ шт.: <b>'+integer.format(summary.qtyOut||0)+' / '+integer.format(summary.qtyIn||0)+'</b></span><span class="workcal-stat">Задачи: <b>'+completed+'/'+tasks.length+'</b></span><span class="workcal-stat">События: <b>'+events.length+'</b></span></div>';
+        if(scheduledOrders.length) {
+            html+='<div class="workcal-items"><div class="workcal-detail-title">Запланированные доставки</div>'+scheduledOrders.map(order=>{
+                const num=order.orderNumber||('AP-'+order.id);
+                return '<div class="workcal-item workcal-order-item"><div class="workcal-item-time">Заказ</div><div><div class="workcal-item-title">'+esc(num)+' <span class="dash-pill">Доставка</span></div><div class="workcal-item-meta">'+esc(order.userName||'Клиент не указан')+' · '+esc(order.address||'Адрес в карточке заказа')+' · '+esc(order.status||'')+(order.total!=null?' · '+esc(workcalFmtMoney(order.total)):'')+'</div></div><div class="workcal-item-actions"><button type="button" data-open-scheduled-order="'+Number(order.id)+'">Открыть</button></div></div>';
+            }).join('')+'</div>';
+        }
+        if(!items.length)html+='<div class="workcal-empty">'+(scheduledOrders.length?'На этот день нет задач и событий.':'На этот день пока нет задач и событий.')+'</div>';
         else html+='<div class="workcal-items">'+items.map(item=>{
             const isTask=item.kind==='task';
             const canUpdate=isTask&&workcalCanUpdate()&&item.assignedTo&&window._adminSession&&Number(item.assignedTo)===Number(window._adminSession.userId)&&item.status!=='done'&&item.status!=='cancelled';
             const canEdit=workcalCanManage();
-            const details=[item.description,item.assigneeName?'Исполнитель: '+item.assigneeName:'',item.location?'Место: '+item.location:'',item.counterparty?'Контрагент: '+item.counterparty:'',item.amount!=null?'Сумма: '+workcalFmtMoney(item.amount):'',item.metricName?'Показатель: '+item.metricName+' — '+(item.metricValue??'—')+(item.metricTarget!=null?' / цель '+item.metricTarget:''):''].filter(Boolean).join(' · ');
+            const details=[item.description,item.assigneeName?'Исполнитель: '+item.assigneeName:'',item.location?'Место: '+item.location:'',item.counterparty?'Контрагент: '+item.counterparty:'',item.amount!=null?'Сумма: '+workcalFmtMoney(item.amount):'',item.metricName?'Показатель: '+item.metricName+' — '+(item.metricValue??'—')+(item.metricTarget!=null?' / цель '+item.metricTarget):''].filter(Boolean).join(' · ');
             const nextStatus=item.status==='planned'?'in_progress':'done';
             return '<div class="workcal-item"><div class="workcal-item-time">'+esc(workcalTime(item.dueAt||item.startsAt))+'</div><div><div class="workcal-item-title">'+esc(item.title)+' <span class="dash-pill">'+esc(WORKCAL_KINDS[item.kind]||item.kind)+'</span></div><div class="workcal-item-meta">'+esc(details)+' · '+esc(WORKCAL_STATUSES[item.status]||item.status)+' · '+esc(WORKCAL_PRIORITIES[item.priority]||item.priority)+'</div></div><div class="workcal-item-actions">'+(canUpdate?'<button type="button" data-task-status="'+item.id+'" data-status="'+nextStatus+'">'+(nextStatus==='in_progress'?'Взять в работу':'Выполнено')+'</button>':'')+(canEdit?'<button type="button" data-item-cancel="'+item.id+'">Отменить</button>':'')+'</div></div>';
         }).join('')+'</div>';
         target.innerHTML=html;
         target.querySelector('#workcalAddTask')?.addEventListener('click',()=>renderWorkcalForm(dateKey));
-        target.querySelector('#workcalCloseOpenedItem')?.addEventListener('click',()=>{workcalOpenedItemId=null;renderWorkcalDay(dateKey);});
+        target.querySelector('#workcalScheduleOrder')?.addEventListener('click',()=>renderWorkcalScheduleForm(dateKey));
+        target.querySelectorAll('[data-open-scheduled-order]').forEach(button=>button.addEventListener('click',()=>window.showOrderDetail?.(Number(button.dataset.openScheduledOrder))));
         target.querySelectorAll('[data-task-status]').forEach(button=>button.addEventListener('click',()=>updateWorkcalItem(button.dataset.taskStatus,{status:button.dataset.status})));
         target.querySelectorAll('[data-item-cancel]').forEach(button=>button.addEventListener('click',()=>cancelWorkcalItem(button.dataset.itemCancel)));
+    }
+    function renderWorkcalScheduleForm(dateKey) {
+        const target=document.getElementById('workcalDetail');
+        if(!target||document.getElementById('workcalScheduleForm'))return;
+        const orders=workcalData.availableOrders||[];
+        if(!orders.length){alert('Нет заказов, которым можно назначить или изменить дату доставки.');return;}
+        const options=orders.map(order=>{
+            const number=order.orderNumber||('AP-'+order.id);
+            const current=order.scheduledDate?' · сейчас '+workcalFmtDate(order.scheduledDate):' · дата не назначена';
+            const amount=order.total!=null?' · '+workcalFmtMoney(order.total):'';
+            return '<option value="'+Number(order.id)+'">'+esc(number+' · '+(order.userName||'Клиент')+current+amount)+'</option>';
+        }).join('');
+        target.insertAdjacentHTML('beforeend','<form class="workcal-create" id="workcalScheduleForm"><div class="workcal-detail-title">Назначить дату доставки</div><label class="wide">Заказ<select name="orderId" required>'+options+'</select></label><div class="workcal-create-actions"><button type="button" class="workcal-action" id="workcalScheduleCancel">Закрыть</button><button type="submit" class="workcal-action workcal-primary">Сохранить дату</button></div></form>');
+        const form=target.querySelector('#workcalScheduleForm');
+        form.querySelector('#workcalScheduleCancel').addEventListener('click',()=>form.remove());
+        form.addEventListener('submit',async event=>{
+            event.preventDefault();
+            await scheduleWorkcalOrder(Number(new FormData(form).get('orderId')),dateKey,form);
+        });
+    }
+    async function scheduleWorkcalOrder(orderId,dateKey,form) {
+        const submit=form?.querySelector('button[type="submit"]');
+        if(submit){submit.disabled=true;submit.textContent='Сохранение…';}
+        try{
+            const response=await fetch('/api/admin/workspace/orders/'+encodeURIComponent(orderId)+'/schedule',{method:'PATCH',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({deliveryDate:dateKey})});
+            const data=await response.json().catch(()=>({}));
+            if(!response.ok)throw new Error(data.error||'Не удалось назначить дату доставки');
+            form?.remove();
+            await loadWorkspaceCalendar();
+            renderWorkcalDay(dateKey);
+        }catch(error){
+            if(submit){submit.disabled=false;submit.textContent='Сохранить дату';}
+            alert(error.message||'Ошибка назначения даты');
+        }
     }
     function renderWorkcalTasks() {
         const target=document.getElementById('workcalTaskOverview');
