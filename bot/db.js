@@ -243,7 +243,7 @@ async function initDB() {
             );
             CREATE INDEX IF NOT EXISTS order_status_events_order_time_idx
                 ON order_status_events (order_id, changed_at, id);
-            CREATE OR REPLACE FUNCTION log_order_status_event() RETURNS TRIGGER AS $
+            CREATE OR REPLACE FUNCTION log_order_status_event() RETURNS TRIGGER AS $fn$
             BEGIN
                 IF TG_OP = 'INSERT' THEN
                     INSERT INTO order_status_events (order_id, from_status, to_status, changed_at)
@@ -254,7 +254,7 @@ async function initDB() {
                 END IF;
                 RETURN NEW;
             END;
-            $ LANGUAGE plpgsql;
+            $fn$ LANGUAGE plpgsql;
             DROP TRIGGER IF EXISTS orders_status_event_trigger ON orders;
             CREATE TRIGGER orders_status_event_trigger
                 AFTER INSERT OR UPDATE OF status ON orders
