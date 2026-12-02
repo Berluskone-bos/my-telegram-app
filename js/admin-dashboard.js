@@ -55,7 +55,7 @@
       .workcal-daynum{font-size:13px;font-weight:750}
       .workcal-daymetrics{display:grid;gap:3px;margin-top:6px;font-size:10px;color:var(--muted);line-height:1.25}
       .workcal-dots{display:flex;gap:3px;flex-wrap:wrap;margin-top:5px}
-      .workcal-dot{display:inline-block;box-sizing:border-box;width:6px!important;height:6px!important;min-width:6px;min-height:6px;max-width:6px;max-height:6px;flex:0 0 6px;border-radius:50%;padding:0;margin:0;vertical-align:middle;background:#00AFC7}.workcal-dot.task{background:#d97706}.workcal-dot.meeting{background:#6366f1}.workcal-dot.contract{background:#0d9488}.workcal-dot.logistics{background:#2563eb}.workcal-dot.kpi{background:#9333ea}
+      .workcal-dot{display:inline-block;box-sizing:border-box;width:6px!important;height:6px!important;min-width:6px;min-height:6px;max-width:6px;max-height:6px;flex:0 0 6px;border-radius:50%;padding:0;margin:0;vertical-align:middle;background:#00AFC7}.workcal-dot.task{background:#d97706}.workcal-dot.meeting{background:#6366f1}.workcal-dot.contract{background:#0d9488}.workcal-dot.logistics{background:#2563eb}.workcal-dot.kpi{background:#9333ea}.workcal-dot.order-scheduled{background:#0ea5e9}
       .workcal-legend{display:flex;gap:12px;flex-wrap:wrap;padding:0 18px 14px;color:var(--muted);font-size:11px}
       .workcal-legend span{display:inline-flex;align-items:center;gap:5px}
       .workcal-detail{border-top:1px solid var(--border,#e7eaf0);padding:16px 18px;display:grid;gap:12px}
@@ -122,7 +122,7 @@
                   <div class="workcal-controls"><button type="button" id="workcalPrev" aria-label="Предыдущий месяц">‹</button><div class="workcal-month" id="workcalMonth">Загрузка…</div><button type="button" id="workcalNext" aria-label="Следующий месяц">›</button><button type="button" id="workcalToday">Сегодня</button></div>
                 </div>
                 <div class="workcal-grid" id="workcalGrid"><div class="workcal-empty">Загрузка календаря…</div></div>
-                <div class="workcal-legend"><span><i class="workcal-dot task"></i> Задачи</span><span><i class="workcal-dot meeting"></i> Встречи</span><span><i class="workcal-dot contract"></i> Договоры</span><span><i class="workcal-dot logistics"></i> Логистика</span><span><i class="workcal-dot kpi"></i> KPI</span></div>
+                <div class="workcal-legend"><span><i class="workcal-dot task"></i> Задачи</span><span><i class="workcal-dot meeting"></i> Встречи</span><span><i class="workcal-dot contract"></i> Договоры</span><span><i class="workcal-dot logistics"></i> Логистика</span><span><i class="workcal-dot kpi"></i> KPI</span><span><i class="workcal-dot order-scheduled"></i> Доставка</span></div>
                 <div class="workcal-detail" id="workcalDetail"><div class="workcal-empty">Выберите день в календаре, чтобы увидеть его план и показатели.</div></div>
               </section>
               <section class="dash-panel"><div class="dash-panel-head"><div class="dash-panel-title" id="workcalTaskTitle">Мои задачи</div><span class="dash-pill" id="workcalTaskCount">0</span></div><div class="dash-panel-body" id="workcalTaskOverview"><div class="dash-empty">Загрузка задач…</div></div></section>
