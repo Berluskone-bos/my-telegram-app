@@ -21,8 +21,8 @@ test('индикаторы всех типов событий, включая KP
 });
 
 test('автообновление календаря не удаляет открытую форму и устаревшие ответы не перезаписывают новые', () => {
-    assert.ok(dashboard.includes("if(workcalSelected&&!document.getElementById('workcalCreateForm'))renderWorkcalDay"));
-    assert.ok(dashboard.includes("if(!document.getElementById('workcalCreateForm'))renderWorkcalDay(workcalSelected)"));
+    assert.ok(dashboard.includes("if(workcalSelected&&!document.getElementById('workcalCreateForm')&&!document.getElementById('workcalScheduleForm'))renderWorkcalDay"));
+    assert.ok(dashboard.includes("if(!document.getElementById('workcalCreateForm')&&!document.getElementById('workcalScheduleForm'))renderWorkcalDay(workcalSelected)"));
     assert.ok(dashboard.includes('const requestSequence=++workcalLoadSequence'));
     assert.ok(dashboard.includes('requestSequence!==workcalLoadSequence'));
     assert.ok(!dashboard.includes('if(workcalLoading)return'));
