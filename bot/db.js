@@ -232,6 +232,35 @@ async function initDB() {
                 ON orders (scheduled_delivery_date) WHERE scheduled_delivery_date IS NOT NULL;
         `);
 
+        // История этапов заказа: сохраняем каждую фактическую смену статуса для карточки и аналитики.
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS order_status_events (
+                id BIGSERIAL PRIMARY KEY,
+                order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+                from_status VARCHAR(32),
+                to_status VARCHAR(32) NOT NULL,
+                changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS order_status_events_order_time_idx
+                ON order_status_events (order_id, changed_at, id);
+            CREATE OR REPLACE FUNCTION log_order_status_event() RETURNS TRIGGER AS $fn$
+            BEGIN
+                IF TG_OP = 'INSERT' THEN
+                    INSERT INTO order_status_events (order_id, from_status, to_status, changed_at)
+                    VALUES (NEW.id, NULL, COALESCE(NEW.status, 'NEW'), NOW());
+                ELSIF OLD.status IS DISTINCT FROM NEW.status THEN
+                    INSERT INTO order_status_events (order_id, from_status, to_status, changed_at)
+                    VALUES (NEW.id, OLD.status, NEW.status, NOW());
+                END IF;
+                RETURN NEW;
+            END;
+            $fn$ LANGUAGE plpgsql;
+            DROP TRIGGER IF EXISTS orders_status_event_trigger ON orders;
+            CREATE TRIGGER orders_status_event_trigger
+                AFTER INSERT OR UPDATE OF status ON orders
+                FOR EACH ROW EXECUTE FUNCTION log_order_status_event();
+        `);
+
         // Госномер курьера: код его уже читает и пишет (регистрация курьера, команда в курьер-боте), а в схеме колонки не было
         await client.query(`ALTER TABLE couriers ADD COLUMN IF NOT EXISTS license_plate VARCHAR(20)`);
         await client.query(`ALTER TABLE couriers ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ`);
