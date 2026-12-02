@@ -173,13 +173,13 @@ function registerWorkspaceCalendarRoutes(app, { pool, verifyAdmin }) {
                     'Спасибо, что выбрали Автопромойл!\n\n' +
                     'Формула, которой доверяет двигатель.';
                 const dedupKey = 'client-order-scheduled:' + id + ':' + (order.scheduledDate || 'none') + ':' + deliveryDate;
-                const queued = await client.query(
+                await client.query(
                     `INSERT INTO notification_outbox (bot, method, payload, dedup_key, status, next_attempt_at)
                      VALUES ('client', 'sendMessage', $1::jsonb, $2, 'pending', NOW())
                      ON CONFLICT (dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING
                      RETURNING id`,
                     [JSON.stringify({ chat_id: String(order.user_id), text: message, parse_mode: 'HTML' }), dedupKey]);
-                notificationQueued = queued.rowCount > 0;
+                notificationQueued = true;
             }
             await client.query('COMMIT');
             return res.json({ success: true, scheduledDate: deliveryDate, notificationQueued });
