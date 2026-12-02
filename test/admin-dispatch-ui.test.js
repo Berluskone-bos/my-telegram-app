@@ -56,7 +56,7 @@ test('единая доска показывает восемь этапов д�
     assert.match(adminHtml, /SHIPPING: 5, DELIVERED: 6, COMPLETED: 6, PICKED_UP: 6/);
     assert.match(adminHtml, /DELIVERY_FAILED: 7/);
     assert.match(adminHtml, /deliveryProgressHtml\(o\)/);
-    assert.match(adminHtml, /board\.classList\.add\\('board-unified'\\)/);
+    assert.match(adminHtml, /board\.classList\.add\('board-unified'\)/);
     assert.match(adminHtml, /bcol-unified/);
     assert.match(adminHtml, /is-failed/);
     assert.match(adminHtml, /prefers-reduced-motion: reduce/);
