@@ -69,7 +69,7 @@ test('маршрут из 4 заказов: порядок по времени �
     const cancelled = await mk('6', 'адрес A'); await db.updateOrderStatus(cancelled.id, 'CANCELLED');
     await assert.rejects(svc.buildRoute({ orderIds: [cancelled.id], courier }), (e) => e.code === 'CONFLICT');
 
-    const scheduled = await mk('7', 'адрес A');
+    const scheduled = await mk('8', 'адрес A');
     await db.updateOrderStatus(scheduled.id, 'CONFIRMED');
     await db.updateOrderStatus(scheduled.id, 'ASSEMBLING');
     await db.updateOrderStatus(scheduled.id, 'READY_FOR_SHIPMENT');
