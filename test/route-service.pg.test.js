@@ -76,7 +76,7 @@ test('маршрут из 4 заказов: порядок по времени �
     await pool.query("UPDATE orders SET scheduled_delivery_date = '2026-11-16'::date WHERE id = $1", [scheduled.id]);
     await assert.rejects(
         svc.buildRoute({ orderIds: [scheduled.id], courier }),
-        (e) => e.code === 'CONFLICT' && /запланирован на 16\\.11\\.2026/.test(e.message),
+        (e) => e.code === 'CONFLICT' && /запланирован на 16\.11\.2026/.test(e.message),
         'a future-scheduled order cannot be assigned to a courier before its Moscow delivery date'
     );
 
