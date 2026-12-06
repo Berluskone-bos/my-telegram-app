@@ -246,4 +246,21 @@ test('рабочий календарь: задачи видны назначе�
     assert.equal(forbiddenCreate.status, 403, 'employee cannot assign tasks');
     const staffList = await request('/api/admin/workspace/staff', manager.cookie);
     assert.equal(staffList.status, 200, 'manager can select employees for task assignment');
+    for (const [role, employee] of [['operator', operator], ['warehouse', warehouse]]) {
+        const deniedStaffList = await request('/api/admin/workspace/staff', employee.cookie);
+        assert.equal(deniedStaffList.status, 403, role + ' cannot enumerate staff through workspace staff endpoint');
+    }
+
+    const warehouseCalendar = await request(path, warehouse.cookie);
+    assert.equal(warehouseCalendar.status, 200, 'warehouse has workspace.view and can open the calendar');
+    const warehouseData = await warehouseCalendar.json();
+    assert.ok(warehouseData.items.some(item => item.id === warehouseTask.id),
+        'warehouse can see its own assigned task');
+    assert.equal(warehouseData.items.some(item => item.id === operatorTask.id), false,
+        'warehouse cannot see another employee private task');
+    const warehouseMeeting = warehouseData.items.find(item => item.id === meeting.id);
+    assert.ok(warehouseMeeting, 'warehouse can see company-visible calendar events');
+    assert.equal(warehouseMeeting.amount, null, 'warehouse does not receive financial amounts');
+    const warehouseOrderDay = warehouseData.days.find(day => day.orders > 0);
+    if (warehouseOrderDay) assert.equal(warehouseOrderDay.revenue, null, 'warehouse does not receive sales totals');
 });
