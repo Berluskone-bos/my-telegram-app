@@ -1,6 +1,6 @@
 # Реестр API и операций с БД — security inventory
 
-> Снимок исходников: ветка `main`, commit `bc8bde7be2635fabab49d42e6a346e04bfe0988b` (2026-12-06; merge PR #372).
+> Снимок исходников: ветка `main`, commit `121458ad730fba53fd9f84bc587473ec884deb2d` (2026-12-06; merge PR #373).
 > Назначение: инвентаризация поверхности атаки перед завершением IDOR/BOLA-аудита.
 > Статус документа: **инвентаризация начата; security verdict по каждому маршруту и DB-операции ещё не вынесен**.
 >
@@ -1344,3 +1344,37 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 - The generic widget/outbox stores deliberately do not independently authenticate a caller; their security depends on the trusted internal producer and the resource-owner checks immediately before use. They must not be exposed directly to HTTP or Telegram payloads.
 - Repository-wide direct-SQL search now includes the above active modules. A full AST/data-flow review and complete reconciliation of every generic store/outbox callsite remain outstanding.
 - Global IDOR/BOLA status remains **IN_PROGRESS**.
+
+
+## 48. 06.12.2026 — Webhook trust boundary, role response filters, and product-image routes
+
+### Telegram webhook authentication and replay handling
+
+- Both active webhook entry points (`/webhook/main` and `/webhook/courier`) require the Telegram `X-Telegram-Bot-Api-Secret-Token` header and compare it with the configured secret using constant-time comparison.
+- Both validate `update_id` as a positive safe integer before dispatch.
+- The durable inbox uses `(bot_name, update_id)` for deduplication and a per-claim lease token for renew/complete/fail. Completion/failure is conditional on the active lease and processing state, preventing an old worker from acknowledging an update after lease reclamation.
+- Main and courier bots use distinct inbox namespaces, so equal Telegram update IDs for different bots do not collide.
+- Async Telegram handlers are tracked and awaited by the update processor before the inbox is marked complete; failures propagate to the webhook response and leave the update retryable.
+- No webhook identity-spoofing or stale-lease bypass was identified in this static review. Telegram webhook secret configuration remains a deployment prerequisite.
+
+### Role-specific response filtering and administrative object IDs
+
+- Rechecked the response filters used by `/api/orders`, `/api/couriers`, `/api/routes`, and `/api/products`.
+- Operator responses are allowlisted to the fields needed by the dispatch/order workflow; warehouse order/product responses remove customer PII and financial fields; unknown roles fail closed in the filter functions.
+- The owner-approved operator scheduling queue remains unchanged: `orders.schedule` may expose the limited name/address/payment-status/date fields needed for delivery scheduling; phone remains excluded there, and financial totals require `sales.view`.
+- Admin mutation routes using numeric order, courier, route, or product IDs are behind `verifyAdmin` and the corresponding permission gate. Courier route construction validates selected courier activity and routes through the shared transactional route service. Legacy route create/assign endpoints return 410.
+- Tests reviewed: `test/admin-order-visibility.test.js`, `test/admin-product-visibility.test.js`, `test/admin-dispatch-visibility.test.js`, plus PostgreSQL-backed admin/RBAC tests previously catalogued.
+
+### Product image upload and public retrieval
+
+- `POST /api/products/images` requires `verifyAdmin` + `settings.manage`, validates the actual image signature and a 5 MB limit, generates a server-side random UUID object key, and uploads through a short-lived signed PUT URL. S3 credentials are not sent to the browser.
+- `GET /api/product-images/*` is intentionally public for catalogue rendering; it only accepts the restricted `products/<uuid>.(jpg|png|webp)` key shape and returns a short-lived signed GET redirect. The endpoint exposes catalogue image content, not customer/order records.
+- Stock movement reads require `inventory.view`; stock writes require `inventory.manage`, strict numeric IDs and allowlisted stock fields with an expected-stock concurrency check.
+- No cross-user data exposure was identified in these image/stock paths. Public image access is intentional and should remain limited to product-catalogue objects.
+
+### Test evidence and remaining limits
+
+- Reviewed tests: `test/telegram-update-inbox.pg.test.js`, `test/telegram-update-guards.test.js`, `test/product-image-storage.test.js`, and the three role-visibility test files above.
+- This remains a manual static review of the named routes/modules and their tests, not a complete automated AST/data-flow proof.
+- Remaining audit work: reconcile every DB adapter method and every generic outbox/widget producer/caller; inspect any dynamic aliases/wrappers and test all relevant negative cases on the current code snapshot.
+- Global IDOR/BOLA status remains **IN_PROGRESS**. No overall security sign-off is granted by this entry.
