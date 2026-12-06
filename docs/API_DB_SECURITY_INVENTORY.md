@@ -1551,3 +1551,46 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 - В просмотренных основных runtime entrypoints прямой `sendPhoto` call не найден. Тестовые fake Telegram transports исключены из production-классификации.
 
 Ограничение: это targeted review двух главных Telegram entrypoints и известных notification modules, а не доказательство отсутствия direct Bot API calls во всех динамически загружаемых/редких модулях. Repo-wide AST/import graph scan остаётся открытым.
+
+
+## 52. RBAC negative-test evidence review (06.12.2026)
+
+Снимок исходников: `main` commit `1b3368077a0d201c4a07ab7593fac6d9205308ec` (после PR #375). Проверены `bot/admin-permissions.js`, `bot/admin-auth.js`, `test/admin-permissions.test.js`, `test/admin-api-rbac.pg.test.js`, `test/admin-staff-auth.pg.test.js`, `test/admin-dashboard-rbac.pg.test.js`, `test/outbox.pg.test.js`.
+
+### 52.1 Permission middleware and default-deny
+
+- `hasPermission` отказывает при неизвестной роли, пустом/нестроковом permission и отсутствующей роли.
+- `requirePermission` и `requireAnyPermission` возвращают 403, если ни одно требуемое право не выдано.
+- `requireOrderStatusPermission` сначала запрещает courier-only статусы (`SHIPPING`, `DELIVERED`, `COMPLETED`, `DELIVERY_FAILED`); статусы готовности требуют `orders.fulfill`, остальные рабочие переходы — `orders.process`. Endpoint дополнительно валидирует allowlist статусов и ID заказа.
+- `verifyAdmin` подтверждает сессию из БД, активность staff user, срок/idle expiry, известную роль, same-origin для unsafe requests и повторно проверяет действительность сессии условным UPDATE перед передачей управления handler. Неизвестная роль закрывается с 403.
+
+### 52.2 Negative tests against existing object IDs
+
+`test/admin-api-rbac.pg.test.js` проверяет не только отсутствие прав на абстрактном URL, но и попытки с известными существующими ID:
+
+- Manager/operator не могут менять складской остаток, редактировать/удалять товар и деактивировать/архивировать/реактивировать курьера; тест дополнительно проверяет, что запрещённые операции не изменили строку товара.
+- Manager/warehouse не могут передавать маршрут без `routes.manage`; operator с `routes.manage` доходит до бизнес-валидации, но не может назначить маршрут обратно тому же курьеру.
+- Manager/operator не могут выполнить warehouse status write; warehouse не может переместить заказ из SHIPPING обратно в READY_FOR_SHIPMENT.
+- Retry существующей failed outbox row проверяется для всех трёх не-admin ролей: каждый получает 403, строка остаётся `failed`; admin получает 202, строка переходит в `pending`.
+- Foreign Origin и отсутствующий Origin для unsafe admin requests отклоняются с 403.
+- Для role-based read endpoints проверяются ожидаемые роли на реальных маршрутах; отдельно проверяется маскирование nested item price/internal product ID для warehouse detail и сохранение ранее согласованного operator order detail scope.
+- Тесты также проверяют approval endpoints, staff object mutation и отзыв сессии после смены пароля.
+
+### 52.3 Coverage and interpretation
+
+- `test/admin-permissions.test.js` проверяет матрицу четырёх ролей, fail-closed для неизвестной роли, middleware allow/deny и разделение order processing / warehouse fulfillment / courier-only transitions.
+- `test/admin-staff-auth.pg.test.js` проверяет individual staff login, роли, отзыв сессий при смене роли/пароля и отключении учётной записи, а также защиту последнего администратора.
+- `test/admin-dashboard-rbac.pg.test.js` проверяет независимое маскирование customer names и sales totals по роли.
+- `test/outbox.pg.test.js` дополнительно проверяет unsafe outbox IDs, deduplication, lease recovery, retry state и recipient/message target resolution.
+
+**Вывод:** по перечисленным role gates и negative tests не выявлено подтверждённого privilege escalation или IDOR через подстановку существующего object ID. Это доказательство только для покрытых endpoints/операций и тестовых сценариев; оно не заменяет полный маршрутный inventory, AST/data-flow анализ или проверку всех динамических путей.
+
+### 52.4 Remaining gaps
+
+1. Сверить каждый admin route registration в `courier-bot.js` с RBAC test matrix, чтобы исключить endpoint, не представленный в integration tests.
+2. Добавить/подтвердить negative tests для read/write paths, где доступ регулируется комбинацией middleware и ручного `hasPermission` внутри handler.
+3. Провести AST/import-graph анализ DB adapter callers, generic outbox producers и direct Telegram API calls; предыдущие lexical scans имеют ограничения.
+4. Отдельно решить судьбу dormant destructive helper `deleteAllOrders` (изоляция в test-only utility или удаление после проверки импортов).
+5. Продолжить review webhook/admin session race conditions и sensitive read response filters.
+
+Глобальный IDOR/BOLA статус остаётся **IN_PROGRESS**. Изменён только этот документ; production code, API, DB schema, permissions и Railway configuration не менялись.
