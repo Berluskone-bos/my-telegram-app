@@ -1119,3 +1119,11 @@ CRM использует текущие server-side auth/session и DB adapter c
 - `bot/courier-bot.js`: the direct order lookup used by the main admin cancellation callback is reached only after the trusted-admin guard; Telegram identity binding for the main bot was tightened in PR #343.
 
 - Status: **COURIER_MUTATOR_OWNER_BOUNDARY_CLOSED + PROTECTED_ADMIN_ROUTE_MATRIX_COMPLETE + REVIEWED_SUBSET_ONLY**. This is not completion of the full DB adapter method→caller map, all direct SQL/AST inventory, public/user API audit, all Telegram command/callback paths or the global IDOR/BOLA audit. Dynamic wrappers and every exported adapter method still require a complete caller map.
+
+## 39. 06.12.2026 — IDOR/BOLA audit progress update
+
+- Владелец вручную выполнил production smoke test передачи тестового маршрута от курьера A курьеру B и подтвердил: сценарий работает. Ранее открытый пункт из раздела 34 о ручной проверке A→B закрыт по подтверждению владельца. Это подтверждает пользовательский сценарий передачи, но не закрывает остальные P0.
+- Для курьерского photo-order flow добавлена handler-level PostgreSQL regression-проверка в `test/courier-message-handler-security.pg.test.js`: активный владелец отправляет фото, state сохраняет максимальный `file_id`, чужой sender не может завершить привязку и потребить состояние, временная ошибка DB не теряет состояние, повтор успешно связывает тот же файл с pending stop его маршрута.
+- На момент этой записи новая photo handler regression-проверка добавлена в отдельную ветку и ожидает CI. Она не считается пройденной до зелёного CI.
+- Следующий P0: проверить негативный сценарий с чужим `Idempotency-Key` на `POST /api/order` — пользователь B не должен получить результат заказа пользователя A; затем продолжить полный caller map DB adapter и Telegram callback/outbox review.
+- Глобальный статус IDOR/BOLA: **IN_PROGRESS**. Не объявлять аудит завершённым; CRM остаётся BLOCKED до закрытия P0 и отдельного подтверждения владельца.
