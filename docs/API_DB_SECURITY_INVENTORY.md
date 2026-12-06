@@ -1631,3 +1631,37 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 Это отдельное согласование полной карточки/списка заказа. Оно не отменяет и не расширяет иные permission boundaries: например, отдельные финансовые и аналитические endpoints по-прежнему регулируются своими permissions. Ранее согласованный доступ оператора к очереди планирования доставки также остаётся без изменений.
 
 **Изменения production code/API/DB schema/permissions не требуются.** Это решение фиксируется только в документации. Глобальный IDOR/BOLA аудит остаётся **IN_PROGRESS** до завершения остальных проверок.
+
+
+
+### 54. Admin route-to-test coverage reconciliation — second pass (06.12.2026)
+
+Повторно сопоставлены route registrations и тесты по следующим модулям:
+- `bot/courier-bot.js` — admin API, dispatch, order, courier, route, product и stock endpoints;
+- `bot/order-stats.js` — sales analytics;
+- `bot/workspace-calendar.js` — workspace, employee calendar и delivery scheduling;
+- `bot/admin-dashboard.js` — dashboard;
+- `bot/bot.js`, `bot/order-history-routes.js`, `bot/loyalty-routes.js`, `bot/referral-routes.js`, `bot/oil-routes.js` — customer/public API и catalogue endpoints.
+
+#### 54.1 Coverage confirmed
+
+- `test/admin-api-rbac.pg.test.js` содержит role matrix для основных admin read endpoints: orders, customers, routes, couriers, dispatch, analytics, system status, audit, staff, zones, map links, oil usage, products, approvals и stock movements.
+- Тот же integration suite проверяет существующие object IDs для stock/product/courier mutations, route transfer, order status, route/order assignment и outbox retry; для ряда отказов проверяется, что запись не изменилась.
+- Route optimization проверяется как admin-only mutation; legacy route create/assign endpoints возвращают 410.
+- `test/admin-order-visibility.test.js` и HTTP assertions в `test/admin-api-rbac.pg.test.js` подтверждают различие serializers для operator и warehouse. Согласованный полный доступ operator сохранён согласно §52.6.
+- `test/workspace-calendar.pg.test.js` проверяет delivery scheduling, отказ warehouse в scheduling, manager/operator calendar visibility, скрытие финансовых значений у operator, self-update только собственной назначенной task, запрет дополнительных mutation fields, запрет изменения non-task, create/delete ограничения.
+- `test/admin-dashboard-rbac.pg.test.js` проверяет независимое маскирование dashboard данных по ролям.
+- Analytics endpoints имеют отдельные integration suites: `test/order-stats.pg.test.js`, `test/order-kpi.pg.test.js`, `test/shop-analytics.pg.test.js`.
+- Customer ownership paths имеют отдельные suites: `test/order-api.pg.test.js`, `test/order-history.pg.test.js`, `test/loyalty.pg.test.js`, `test/referral-api.pg.test.js`. Они проверяют signed Telegram identity, отказ без валидной identity и невозможность получить/скрыть чужие заказы или подменить владельца бонусного баланса.
+- Public product image retrieval, object-key restrictions и image upload validation покрываются `test/product-image-storage.test.js` и admin API suite.
+
+#### 54.2 Specific coverage gaps to close
+
+1. `GET /api/admin/workspace/staff`: найдено успешное обращение manager в `test/workspace-calendar.pg.test.js`, но не найдено прямое HTTP negative assertion для operator и warehouse. Добавить проверки 403 для этих ролей.
+2. `GET /api/admin/workspace/calendar`: integration suite проверяет manager/operator, но не делает отдельный запрос от warehouse. Поскольку warehouse имеет `workspace.view`, ожидается разрешённый ответ; нужно подтвердить его и проверить, что чужие закрытые задачи/чувствительные поля не раскрываются.
+3. Для `POST /api/routes/:id/optimize` текущая mutation matrix проверяет role gate на несуществующем ID. Добавить negative assertion для operator с существующим route ID, чтобы тест явно доказывал отказ до обработки объекта.
+4. Продолжить сверку всех customer/public routes с конкретными assertions на spoofed IDs и ownership, особенно для read-only endpoints и ручных guards внутри handler.
+
+Это пробелы полноты тестовых доказательств, а не подтверждённые IDOR/BOLA. В рассмотренных handlers не найден новый подтверждённый cross-user read/write или privilege escalation. До закрытия перечисленных пунктов и оставшегося AST/data-flow review глобальный статус остаётся **IN_PROGRESS**.
+
+В этом проходе изменена только документация. Production code, API contracts, DB schema, permissions, serializers и Railway configuration не менялись.
