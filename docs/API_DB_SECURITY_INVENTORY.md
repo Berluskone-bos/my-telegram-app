@@ -1131,3 +1131,36 @@ CRM использует текущие server-side auth/session и DB adapter c
 - Owner confirmed production smoke test for route transfer A→B; this item is closed by owner confirmation.
 - Next P0: complete Telegram command/callback identity + resource ownership matrix for main/client/courier/admin bots; finish DB adapter exported-method→caller map; finish outbox producer recipient binding and direct-SQL inventory gaps. Do not equate already-reviewed subsets with complete coverage.
 - Global IDOR/BOLA status remains **IN_PROGRESS**. CRM remains BLOCKED until all P0 items are completed, tested, documented and explicitly signed off by owner.
+
+
+## 40. 06.12.2026 — Telegram callback surface review (first pass)
+
+### Registered callback surfaces reviewed
+
+- `bot/bot.js` — main bot:
+  - `rate_<courierId>_<stopId>_<rating>`: strict parser; `rateCourierForStop` checks the stop's order owner against Telegram `query.from.id`, verifies the supplied courier is the route's courier, requires both stop and order to be delivered, and allows one rating only.
+  - `cancel_<orderId>`: requires `isTrustedAdminSender` — configured `ADMIN_CHAT_ID`, matching Telegram sender, and that sender's own private chat. Foreign sender and group-context negative webhook tests exist.
+- `bot/courier-bot.js` — separate admin bot:
+  - `activate_courier_<id>_<token>` and `cancel_<orderId>`: both require sender ID in `ADMIN_USER_IDS` (or the documented fallback when that list is absent). This policy is user-allowlist based, not bound to `ADMIN_CHAT_ID` or private-chat context. The distinction is intentional in the current code comments; keep it explicit and do not treat `ADMIN_CHAT_ID` as the authorization list for this bot.
+- `bot/courier-bot.js` — courier bot:
+  - `showroute`, `startroute`, `optimizeroute`, `reportroute`, `routeissue`, `deliver`, legacy `delivered/quickdelivered/failed/failreason/pickstop`, `handoffitem`, `handoffconfirm`: private-chat sender binding, active/non-archived courier lookup, route ownership, stop membership in that route, strict numeric parsing, and stop active/status checks precede route actions. Mutating DB adapter methods additionally require expected courier/route IDs.
+  - `refresh_main`: separately requires an active courier; `noop` and `noop_cancelled` are non-mutating acknowledgements.
+- `widget_query` tracker rating is handled in `bot/tracker.js`: requires `from.id === chat.id`, a tracker widget bound to that chat/message, the order owner to match the sender, and a delivered/completed order before calling the same owner-bound rating method.
+
+### Existing negative test coverage
+
+- `test/courier-guard.pg.test.js`: exercises every listed route callback family against another courier's route, rejects group callbacks, inactive-courier refresh, malformed IDs/reasons, and a stop ID belonging to a different route; asserts route/order/stop state is unchanged.
+- `test/admin-callback-security.pg.test.js`: spoofed sender cannot activate a courier or cancel an order through the admin bot.
+- `test/main-telegram-handler-security.pg.test.js`: foreign and group-context cancellation callbacks do not mutate an order. Added a handler-level PostgreSQL test for `rate_`: a foreign Telegram user cannot rate another user's delivered stop; the owner can rate it once. This new assertion is pending CI in the current PR.
+- `test/widgets.pg.test.js`: tracker widget rating rejects foreign sender, wrong chat, stale widget, non-delivered order and cross-owner widget binding; successful owner rating is one-time.
+
+### Initial DB adapter caller inventory
+
+- First-pass static scan covered all 57 JavaScript modules under `bot/`, matching direct calls through `db`, `dbAdapter`, `adapter` and `this` against methods declared in `bot/db-adapter.js`.
+- This gives an initial module→method index, not yet a complete authorization review. It does not prove coverage of dynamic property access, destructured aliases, wrappers or every test-only caller. Method-by-method ownership review and explicit accounting for unreferenced/legacy methods remain open.
+
+### Review result and open policy note
+
+- No confirmed unauthorized cross-user or cross-courier mutation was found in the callback paths reviewed in this first pass.
+- The admin bot intentionally authorizes by `ADMIN_USER_IDS`; unlike the main bot cancellation callback, it does not require the callback message to be in the sender's private chat. If product policy requires private-chat-only admin actions, that is a separate policy change and must be confirmed before changing it.
+- Callback review status: **FIRST_PASS_REVIEWED + NEGATIVE_TESTS_EXIST + ONE_NEW_RATE_HANDLER_TEST_PENDING_CI**. This does not close Telegram command/message handlers, the complete DB adapter caller map, outbox recipient audit or global IDOR/BOLA P0.
