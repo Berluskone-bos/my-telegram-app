@@ -1124,7 +1124,147 @@ CRM использует текущие server-side auth/session и DB adapter c
 
 - Владелец вручную выполнил production smoke test передачи тестового маршрута от курьера A курьеру B и подтвердил: сценарий работает. Ранее открытый пункт из раздела 34 о ручной проверке A→B закрыт по подтверждению владельца. Это подтверждает пользовательский сценарий передачи, но не закрывает остальные P0.
 - Для курьерского photo-order flow добавлена handler-level PostgreSQL regression-проверка в `test/courier-message-handler-security.pg.test.js`: активный владелец отправляет фото, state сохраняет максимальный `file_id`, чужой sender не может завершить привязку и потребить состояние, временная ошибка DB не теряет состояние, повтор успешно связывает тот же файл с pending stop его маршрута.
-- На момент этой записи новая photo handler regression-проверка добавлена в отдельную ветку и ожидает CI. Она не считается пройденной до зелёного CI.
-- Для `POST /api/order` добавлена негативная интеграционная проверка в `test/order-api.pg.test.js`: два подписанных Telegram-пользователя используют одинаковый `Idempotency-Key`; B должен получить отдельный заказ, а повтор A — только его исходный заказ. Проверка ожидает CI и не считается пройденной до зелёного результата.
-- Следующие P0 после этих тестов: полный caller map DB adapter, оставшиеся Telegram callbacks, outbox producers/retry и прямые SQL callsites.
-- Глобальный статус IDOR/BOLA: **IN_PROGRESS**. Не объявлять аудит завершённым; CRM остаётся BLOCKED до закрытия P0 и отдельного подтверждения владельца.
+- PR #371 merged 06.12.2026 (merge commit `4d7e8107aa8957ad543a392a7cc0b90ecdebe540`). CI test workflow `47647882707` SUCCESS: **289 passed / 0 failed**. Separate main build/deploy workflow `47648004554` SUCCESS.
+- Courier photo-order handler regression test passed in CI: active owner starts the flow, largest Telegram photo `file_id` is retained, foreign sender cannot complete or consume the owner's state, temporary DB error preserves state, and replay binds the photo to the owner's pending route stop. This is a PostgreSQL-backed handler test; a separate manual production photo-upload smoke test has not been reported.
+- `POST /api/order` cross-user `Idempotency-Key` regression passed in CI: two signed Telegram users using the same key receive distinct orders; a replay by user A returns only A's original order. Authenticated Telegram identity is the owner boundary, not the body-supplied `userId`.
+- Railway production service `gulf-bot` deployment `6faa9e50-8ab6-4d3d-9c62-94a12b89adec` SUCCESS on main commit `4d7e8107aa8957ad543a392a7cc0b90ecdebe540`; service state `live`, latest deployment SUCCESS, no staged changes.
+- Owner confirmed production smoke test for route transfer A→B; this item is closed by owner confirmation.
+- Next P0: complete Telegram command/callback identity + resource ownership matrix for main/client/courier/admin bots; finish DB adapter exported-method→caller map; finish outbox producer recipient binding and direct-SQL inventory gaps. Do not equate already-reviewed subsets with complete coverage.
+- Global IDOR/BOLA status remains **IN_PROGRESS**. CRM remains BLOCKED until all P0 items are completed, tested, documented and explicitly signed off by owner.
+
+
+## 40. 06.12.2026 — Telegram callback surface review (first pass)
+
+### Registered callback surfaces reviewed
+
+- `bot/bot.js` — main bot:
+  - `rate_<courierId>_<stopId>_<rating>`: strict parser; `rateCourierForStop` checks the stop's order owner against Telegram `query.from.id`, verifies the supplied courier is the route's courier, requires both stop and order to be delivered, and allows one rating only.
+  - `cancel_<orderId>`: requires `isTrustedAdminSender` — configured `ADMIN_CHAT_ID`, matching Telegram sender, and that sender's own private chat. Foreign sender and group-context negative webhook tests exist.
+- `bot/courier-bot.js` — separate admin bot:
+  - `activate_courier_<id>_<token>` and `cancel_<orderId>`: both require sender ID in `ADMIN_USER_IDS` (or the documented fallback when that list is absent). This policy is user-allowlist based, not bound to `ADMIN_CHAT_ID` or private-chat context. The distinction is intentional in the current code comments; keep it explicit and do not treat `ADMIN_CHAT_ID` as the authorization list for this bot.
+- `bot/courier-bot.js` — courier bot:
+  - `showroute`, `startroute`, `optimizeroute`, `reportroute`, `routeissue`, `deliver`, legacy `delivered/quickdelivered/failed/failreason/pickstop`, `handoffitem`, `handoffconfirm`: private-chat sender binding, active/non-archived courier lookup, route ownership, stop membership in that route, strict numeric parsing, and stop active/status checks precede route actions. Mutating DB adapter methods additionally require expected courier/route IDs.
+  - `refresh_main`: separately requires an active courier; `noop` and `noop_cancelled` are non-mutating acknowledgements.
+- `widget_query` tracker rating is handled in `bot/tracker.js`: requires `from.id === chat.id`, a tracker widget bound to that chat/message, the order owner to match the sender, and a delivered/completed order before calling the same owner-bound rating method.
+
+### Existing negative test coverage
+
+- `test/courier-guard.pg.test.js`: exercises every listed route callback family against another courier's route, rejects group callbacks, inactive-courier refresh, malformed IDs/reasons, and a stop ID belonging to a different route; asserts route/order/stop state is unchanged.
+- `test/admin-callback-security.pg.test.js`: spoofed sender cannot activate a courier or cancel an order through the admin bot.
+- `test/main-telegram-handler-security.pg.test.js`: foreign and group-context cancellation callbacks do not mutate an order. Added a handler-level PostgreSQL test for `rate_`: a foreign Telegram user cannot rate another user's delivered stop; the owner can rate it once. This new assertion is pending CI in the current PR.
+- `test/widgets.pg.test.js`: tracker widget rating rejects foreign sender, wrong chat, stale widget, non-delivered order and cross-owner widget binding; successful owner rating is one-time.
+
+### Initial DB adapter caller inventory
+
+- First-pass static scan covered all 57 JavaScript modules under `bot/`, matching direct calls through `db`, `dbAdapter`, `adapter` and `this` against methods declared in `bot/db-adapter.js`.
+- This gives an initial module→method index, not yet a complete authorization review. It does not prove coverage of dynamic property access, destructured aliases, wrappers or every test-only caller. Method-by-method ownership review and explicit accounting for unreferenced/legacy methods remain open.
+
+### Review result and open policy note
+
+- No confirmed unauthorized cross-user or cross-courier mutation was found in the callback paths reviewed in this first pass.
+- The admin bot intentionally authorizes by `ADMIN_USER_IDS`; unlike the main bot cancellation callback, it does not require the callback message to be in the sender's private chat. If product policy requires private-chat-only admin actions, that is a separate policy change and must be confirmed before changing it.
+- Callback review status: **FIRST_PASS_REVIEWED + NEGATIVE_TESTS_EXIST + ONE_NEW_RATE_HANDLER_TEST_PENDING_CI**. This does not close Telegram command/message handlers, the complete DB adapter caller map, outbox recipient audit or global IDOR/BOLA P0.
+
+
+## 41. 06.12.2026 — Client and courier command/message/API identity review (first pass)
+
+### Customer Mini App and Telegram bot
+
+- Public bot commands `/start`, `/shop`, `/help`, `/orders` return only generic shop/help/history instructions; they do not query or disclose a user's order/profile data.
+- Web App order messages are accepted only through `bindWebAppOrderIdentity`: private chat, valid positive Telegram sender ID, and `chat.id === from.id`. JSON-supplied `userId`, `userName` and `chat_id` are overridden/ignored. Existing webhook PostgreSQL test checks sender spoofing, group context and outbox recipient binding.
+- Mini App HTTP identity is derived from Telegram-signed `X-Telegram-Init-Data` via `verifyInitData`; request-body IDs are not authority.
+- `/api/profile` GET/PUT scopes profile lookup/update by authenticated Telegram ID; display name is taken from signed Telegram data, while only phone is accepted from the body.
+- `/api/orders/my` and `/api/orders/my/hide` pass authenticated user ID to DB methods. SQL predicates scope both reads and hides by `orders.user_id`; hide affects only that user's delivered/completed/cancelled orders.
+- `/api/loyalty`, `/api/bonuses`, and `/api/referral/check` use the same signed identity. Bonus ledger and turnover queries are scoped by that user ID. Referral check does not accept a phone number from query parameters.
+- `POST /api/order` uses signed initData for owner/name, validates catalog pricing on the server, and looks up `Idempotency-Key` with both authenticated user ID and key.
+
+### Courier commands and free-text/photo handlers
+
+- Courier commands `/start`, `/car`, `/today`, `/route`, `/done`, `/status`, `/help` all require `isPrivateCourierMessage`; route/data commands additionally require an active, non-archived courier and use that courier's Telegram ID for route queries.
+- The shared message handler rejects group or mismatched sender/chat messages before reading or consuming PostgreSQL conversation state. State keys include bot name, chat ID and user ID.
+- Registration and vehicle self-service use the authenticated Telegram sender and owner-bound DB adapter methods. The photo handler requires a private message and active courier, stores only that courier's active route/pending order context, and the message handler revalidates current route ownership before attaching a photo.
+- `/summary` on the admin bot requires the configured `ADMIN_USER_IDS` sender allowlist and invokes the summary service configured with `ADMIN_CHAT_ID`; it does not choose the summary recipient from arbitrary request-body data.
+
+### Existing test evidence
+
+- `test/order-history.pg.test.js`: signed initData required; user A cannot read or hide user B's order; active orders cannot be hidden; no-store and response field minimization checked.
+- `test/loyalty.pg.test.js`: invalid/missing initData rejected; user-specific turnover/discount separation checked.
+- `test/referral-api.pg.test.js`: missing auth rejected; body/query-supplied user identity cannot replace signed Telegram identity for bonus profile; referral self/unknown/phone matching rules covered.
+- `test/main-telegram-handler-security.pg.test.js`: Web App spoofed IDs/names and outbox recipient spoofing rejected; courier message handler tests cover foreign sender and retry-safe state handling.
+- These reviewed routes show no confirmed cross-user access in this first pass. The complete Telegram command/message inventory, all exported DB adapter methods, all admin API paths, outbox recipient producers and direct SQL callsites remain in scope before global sign-off.
+
+
+## 42. 06.12.2026 — DB adapter method inventory and admin HTTP route gate scan
+
+### Static method/caller inventory
+
+- Parsed `bot/db-adapter.js`: **80 method declarations** including constructor and internal helpers; **73 public methods**.
+- First-pass direct-call scan across all 57 `bot/*.js` runtime modules found direct runtime callsites for 67 public methods. This is a syntactic inventory only; it is not a substitute for tracing every call path and trust boundary.
+
+- Direct callers grouped by module (first-pass static matches):
+  - `bot/bot.js`: `getCustomerProfile`, `upsertCustomerProfile`, `rateCourierForStop`, `createOrder`, `updateOrderStatus`, `getSettings`, `getBonusBalance`, `resolveReferrer`, `cancelOrderByNumber`, `getLoyalty`, `getDiscountByCode`, `getZoneByCode`, `getOrderByIdempotencyKey`, `getProductById`, `getPublicCatalog`, `seedProductsFromCatalog`.
+  - `bot/courier-bot.js`: courier profile/activation methods; courier and admin route reads; route transfer request/handoff/accept/start/stage/fail/complete/photo mutations; admin order/customer/zone/analytics reads; product and stock management. Exact method set includes `getCouriers`, `updateCourier`, `setCourierActive`, `archiveCourier`, `getCourierByTelegramId`, `requestCourierReactivation`, `approveCourierReactivation`, `activateCourier`, `createCourier`, `getRoutes`, `getRouteById`, `getRouteByIdForCourier`, `recordRouteTransferRequest`, `markRouteHandoffStopReceived`, `confirmRouteHandoff`, `acceptRouteStop`, `startRouteIfAllAccepted`, `getRouteStopAtClient`, `setStopStage`, `failDeliveryStop`, `completeDeliveryStop`, `updateStopPhoto`, `getOrdersPage`, `getOrderCustomers`, `getOrders`, `updateOrderStatus`, `getOrderById`, `getZones`, `getDayStats`, `getAnalytics`, `getAllProducts`, `getStockMovements`, `createProduct`, `updateProduct`.
+  - `bot/courier-date.js`: `getRoutesByDateAndCourier`, `getMoscowToday`.
+  - `bot/order-stats.js`: `getFirstOrderDate`, `getOrderSeries`, `getKpi`, `getMoscowToday`, `getShopAnalytics`, `getOrderTotals`.
+  - `bot/order-history-routes.js`: `getOrdersByUser`, `hideOrdersForUser`.
+  - `bot/loyalty-routes.js`: `getLoyalty`.
+  - `bot/referral-routes.js`: `getSettings`, `getBonusSummary`, `resolveReferrer`.
+  - `bot/route-service.js`: `getRouteByIdForCourier`, `transferRemainingRoute`, `createRoute`, `setStopEta`, `activeRouteNumberForOrder`, `getOrderByNumber`.
+  - `bot/tracker.js`: `rateCourierForOrder`.
+  - `bot/summary.js`: `getDaySummary`.
+- Two additional public methods are internal helper dependencies only: `getLoyaltyTiers` and `getCustomerTurnover`.
+- No direct runtime caller was found for:
+  - `deleteAllOrders` — destructive helper, referenced by tests/docs but not by a runtime bot module or registered HTTP route in the scanned code. Treat as dormant/high-risk; do not expose or call it from production paths.
+  - `getOrderByOrderNumber`, `courierIdForOrder`, `getProducts` — no direct runtime caller found in the scan; likely legacy/unused methods pending confirmation.
+- `getOrderById`, `getOrderByOrderNumber`, `getOrders`, `getRoutes`, `getRouteById`, `getCouriers`, `getAllProducts` and `getStockMovements` are broad methods, not self-authorizing boundaries. Their use must remain behind the corresponding admin session/permission middleware or a separate owner-scoped method.
+- Naming caveat: `getOrderByNumber` is a legacy alias to `getOrderById` (primary key lookup), not an `order_number` lookup; its only direct runtime caller is `route-service.js`. `getOrderByOrderNumber` is the actual order-number lookup and has no direct runtime caller in the scan. Keep these distinct to avoid passing a public order number into a PK lookup.
+- Known owner-scoped customer methods include `getCustomerProfile`, `upsertCustomerProfile`, `getOrdersByUser`, `hideOrdersForUser`, `getBonusBalance`, `getBonusSummary`, `getCustomerTurnover`, `getLoyalty` and `getOrderByIdempotencyKey`. Owner identity must come from validated Telegram initData, never a body/query ID.
+- Known courier-scoped methods include `getRouteByIdForCourier`, `getRoutesByDateAndCourier`, `getRouteStopAtClient`, `updateStopPhoto`, `acceptRouteStop`, `startRouteIfAllAccepted`, `setStopStage`, `failDeliveryStop`, `completeDeliveryStop`, `markRouteHandoffStopReceived` and `confirmRouteHandoff`; mutation calls require explicit expected courier/route context.
+
+### Admin HTTP route gates
+
+- First-pass route declaration scan of `bot/courier-bot.js` found admin HTTP routes protected by `verifyAdmin` plus specific permission gates: `settings.manage`, `staff.manage`, `routes.manage`, `orders.view`, `customers.view`, `products.view`, `inventory.view`, `inventory.manage`, or `requireOrderStatusPermission`.
+- The separately registered order analytics routes in `bot/order-stats.js` use `verifyAdmin` plus `sales.view`.
+- Public exceptions found in this scan are `/api/health` (health metadata) and `/api/product-images/*` (public product-image content only, strict object-key format and short-lived signed URL); they do not return order/customer/courier records.
+- Legacy route creation/assignment endpoints return HTTP 410 rather than mutating assignments. Active route construction and transfer use the route service and owner/role checks.
+- Broad order/customer/product/route results are passed through the existing role-specific visibility filters where applicable; preserve the approved operator/warehouse financial field policy.
+
+### Open review items
+
+- Manually trace all 67 direct-call method families to their exact API/Telegram entrypoints and role/owner predicates; static method matching alone does not close the method→caller map.
+- Review dynamic aliases/wrappers, tests that call adapter methods directly, and direct SQL outside the adapter. Confirm that the dormant `deleteAllOrders` helper remains test-only and decide whether to make it inaccessible to production code.
+- Reconcile this inventory with the existing admin RBAC matrix and the complete direct-SQL inventory before marking P0 complete.
+- DB adapter review status: **STATIC_INVENTORY_COMPLETE + OWNER_SCOPED_SUBSET_REVIEWED + METHOD_BY_METHOD_AUTHORIZATION_REVIEW_IN_PROGRESS**.
+
+
+## 43. 06.12.2026 — Additional direct-SQL modules reviewed
+
+A second code-search pass for `pool.query` / `client.query` identified additional runtime modules beyond the previously catalogued stores and adapter. The following request/data boundaries were inspected:
+
+- `bot/admin-dashboard.js`: route requires `verifyAdmin` + `dashboard.view`; customer names, order totals/revenue and inventory data are independently filtered by `customers.view`, `sales.view`, and `inventory.view/products.view`. `test/admin-dashboard-rbac.pg.test.js` verifies role-based visibility for admin, manager, operator and warehouse.
+- `bot/workspace-calendar.js`: staff list/create/delete require `workspace.manage`; calendar read requires `workspace.view`; delivery scheduling requires `orders.schedule`; manager edit requires `workspace.manage`; self-update requires `workspace.update_self` and SQL predicate `assigned_to = req.admin.userId`, with status-only body. Calendar visibility is scoped to manager, assigned employee, or company-visible non-task items; schedule order list is permission-gated and sales totals are separately masked. `test/workspace-calendar.pg.test.js` covers cross-employee task read/update denial, forbidden field injection/reassignment, non-task self-update denial, delete/create denial, schedule role denial and sales-field masking.
+- Policy boundary to confirm: `orders.schedule` intentionally returns a limited unassigned-order queue containing customer name, address, payment type/status and delivery status/date to scheduling roles (manager/operator); phone and financial total are not included unless separately authorized by `sales.view`. This is purpose-limited scheduling access, not general `customers.view`. Keep it only if operator scheduling is expected to require these fields.
+- `bot/cancel-flow.js`: `queueCancelNotices` is invoked inside the order cancellation transaction with the trusted order row; notification recipients are taken from the linked route courier and `orders.user_id`. `checkStopActive(pool, stopId)` is a read-only status check by stop ID, not an authorization check by itself; its courier callback caller must continue to run route+stop ownership preflight first. Existing `test/courier-guard.pg.test.js` and `test/cancel-flow.pg.test.js` cover cross-route denial, cancellation and race behaviour.
+- `bot/partsapi-protection.js` and `bot/partsapi-cache.js`: shared PostgreSQL rate-limit counters use an HMAC of the client IP, route-pattern scope (not concrete order/customer IDs), fail closed if the limiter is unavailable, and enforce daily PartsAPI budgets. VIN cache keys use HMAC rather than raw VIN; `test/partsapi-protection.pg.test.js` and `test/partsapi-cache-vin-privacy.test.js` cover the relevant protections.
+- `bot/oil-catalog.js` / `bot/oil-routes.js`: public VIN/make/model/car lookups expose catalogue data only and use parameterized IDs/queries. Product-approval admin routes require `verifyAdmin` + `settings.manage`; writes lock and verify the parent product before replacing approvals. No customer/order identity is used by these catalogue queries.
+- `bot/db.js`: direct SQL is schema setup/migrations and one-time feature flags, not request-level resource lookup; treat migration review separately from IDOR endpoint authorization.
+
+### Result
+
+- No confirmed IDOR/BOLA issue found in these additional direct-SQL modules during this pass.
+- The workspace calendar self-update and role visibility rules are backed by PostgreSQL integration tests; no new production-code change was needed.
+- Direct-SQL audit remains a grep/code-search inventory, not a complete AST/data-flow proof. Remaining work: method-by-method review of every DB adapter caller, dynamic aliases/wrappers, and a final reconciliation of all direct SQL callsites with the API/role matrix.
+
+
+## 44. 06.12.2026 — Admin role matrix revalidation
+
+Re-read `bot/admin-permissions.js` and the permission integration tests while tracing the admin DB adapter callers:
+
+- `admin`: wildcard permission set.
+- `manager`: dashboard, orders view/process, customers, sales, workspace view/manage/self-update, delivery scheduling; no staff or inventory management.
+- `operator`: dashboard, orders view/process, route management, workspace view/self-update, delivery scheduling; no customer database, sales, inventory, staff or settings access.
+- `warehouse`: dashboard, orders view/fulfill, product/inventory view/manage, workspace view/self-update; no order processing, customer database, sales or staff management.
+- Unknown roles/permissions fail closed. `requireOrderStatusPermission` rejects courier-only delivery statuses for every admin role; READY statuses require `orders.fulfill`, other allowed processing statuses require `orders.process`.
+- `test/admin-permissions.test.js`, `test/admin-dashboard-rbac.pg.test.js`, and `test/workspace-calendar.pg.test.js` cover role gates, data masking and self-update ownership.
+
+No privilege escalation was confirmed in the reviewed role matrix. Keep role-specific response filters on broad DB adapter methods; middleware authorization alone does not justify returning every field to every role.
