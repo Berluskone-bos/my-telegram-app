@@ -1192,3 +1192,33 @@ CRM использует текущие server-side auth/session и DB adapter c
 - `test/referral-api.pg.test.js`: missing auth rejected; body/query-supplied user identity cannot replace signed Telegram identity for bonus profile; referral self/unknown/phone matching rules covered.
 - `test/main-telegram-handler-security.pg.test.js`: Web App spoofed IDs/names and outbox recipient spoofing rejected; courier message handler tests cover foreign sender and retry-safe state handling.
 - These reviewed routes show no confirmed cross-user access in this first pass. The complete Telegram command/message inventory, all exported DB adapter methods, all admin API paths, outbox recipient producers and direct SQL callsites remain in scope before global sign-off.
+
+
+## 42. 06.12.2026 — DB adapter method inventory and admin HTTP route gate scan
+
+### Static method/caller inventory
+
+- Parsed `bot/db-adapter.js`: **80 method declarations** including constructor and internal helpers; **73 public methods**.
+- First-pass direct-call scan across all 57 `bot/*.js` runtime modules found direct runtime callsites for 67 public methods. This is a syntactic inventory only; it is not a substitute for tracing every call path and trust boundary.
+- Two additional public methods are internal helper dependencies only: `getLoyaltyTiers` and `getCustomerTurnover`.
+- No direct runtime caller was found for:
+  - `deleteAllOrders` — destructive helper, referenced by tests/docs but not by a runtime bot module or registered HTTP route in the scanned code. Treat as dormant/high-risk; do not expose or call it from production paths.
+  - `getOrderByOrderNumber`, `courierIdForOrder`, `getProducts` — no direct runtime caller found in the scan; likely legacy/unused methods pending confirmation.
+- `getOrderById`, `getOrderByOrderNumber`, `getOrders`, `getRoutes`, `getRouteById`, `getCouriers`, `getAllProducts` and `getStockMovements` are broad methods, not self-authorizing boundaries. Their use must remain behind the corresponding admin session/permission middleware or a separate owner-scoped method.
+- Known owner-scoped customer methods include `getCustomerProfile`, `upsertCustomerProfile`, `getOrdersByUser`, `hideOrdersForUser`, `getBonusBalance`, `getBonusSummary`, `getCustomerTurnover`, `getLoyalty` and `getOrderByIdempotencyKey`. Owner identity must come from validated Telegram initData, never a body/query ID.
+- Known courier-scoped methods include `getRouteByIdForCourier`, `getRoutesByDateAndCourier`, `getRouteStopAtClient`, `updateStopPhoto`, `acceptRouteStop`, `startRouteIfAllAccepted`, `setStopStage`, `failDeliveryStop`, `completeDeliveryStop`, `markRouteHandoffStopReceived` and `confirmRouteHandoff`; mutation calls require explicit expected courier/route context.
+
+### Admin HTTP route gates
+
+- First-pass route declaration scan of `bot/courier-bot.js` found admin HTTP routes protected by `verifyAdmin` plus specific permission gates: `settings.manage`, `staff.manage`, `routes.manage`, `orders.view`, `customers.view`, `products.view`, `inventory.view`, `inventory.manage`, or `requireOrderStatusPermission`.
+- The separately registered order analytics routes in `bot/order-stats.js` use `verifyAdmin` plus `sales.view`.
+- Public exceptions found in this scan are `/api/health` (health metadata) and `/api/product-images/*` (public product-image content only, strict object-key format and short-lived signed URL); they do not return order/customer/courier records.
+- Legacy route creation/assignment endpoints return HTTP 410 rather than mutating assignments. Active route construction and transfer use the route service and owner/role checks.
+- Broad order/customer/product/route results are passed through the existing role-specific visibility filters where applicable; preserve the approved operator/warehouse financial field policy.
+
+### Open review items
+
+- Manually trace all 67 direct-call method families to their exact API/Telegram entrypoints and role/owner predicates; static method matching alone does not close the method→caller map.
+- Review dynamic aliases/wrappers, tests that call adapter methods directly, and direct SQL outside the adapter. Confirm that the dormant `deleteAllOrders` helper remains test-only and decide whether to make it inaccessible to production code.
+- Reconcile this inventory with the existing admin RBAC matrix and the complete direct-SQL inventory before marking P0 complete.
+- DB adapter review status: **STATIC_INVENTORY_COMPLETE + OWNER_SCOPED_SUBSET_REVIEWED + METHOD_BY_METHOD_AUTHORIZATION_REVIEW_IN_PROGRESS**.
