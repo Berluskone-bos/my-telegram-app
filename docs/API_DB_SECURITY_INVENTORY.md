@@ -1659,7 +1659,7 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 
 1. `GET /api/admin/workspace/staff`: найдено успешное обращение manager в `test/workspace-calendar.pg.test.js`, но не найдено прямое HTTP negative assertion для operator и warehouse. Добавить проверки 403 для этих ролей.
 2. `GET /api/admin/workspace/calendar`: integration suite проверяет manager/operator, но не делает отдельный запрос от warehouse. Поскольку warehouse имеет `workspace.view`, ожидается разрешённый ответ; нужно подтвердить его и проверить, что чужие закрытые задачи/чувствительные поля не раскрываются.
-3. Для `POST /api/routes/:id/optimize` текущая mutation matrix проверяет role gate на несуществующем ID. Добавить negative assertion для operator с существующим route ID, чтобы тест явно доказывал отказ до обработки объекта.
+3. `POST /api/routes/:id/optimize` уже проверяется в mutation matrix и на несуществующем, и на существующем route ID: admin получает успешный ответ, остальные роли — 403. Этот endpoint не относится к выявленным пробелам.
 4. Продолжить сверку всех customer/public routes с конкретными assertions на spoofed IDs и ownership, особенно для read-only endpoints и ручных guards внутри handler.
 
 Это пробелы полноты тестовых доказательств, а не подтверждённые IDOR/BOLA. В рассмотренных handlers не найден новый подтверждённый cross-user read/write или privilege escalation. До закрытия перечисленных пунктов и оставшегося AST/data-flow review глобальный статус остаётся **IN_PROGRESS**.
