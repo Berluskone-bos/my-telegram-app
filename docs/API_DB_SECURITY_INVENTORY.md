@@ -1538,3 +1538,16 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 
 - В первом проходе producer/recipient mapping нового подтверждённого cross-user recipient substitution не обнаружено.
 - Глобальный IDOR/BOLA статус остаётся **IN_PROGRESS**. Production code, API, DB schema, permissions и Railway configuration не менялись.
+
+
+### 51.6 Direct Telegram API calls — first-pass classification
+
+Просмотрены прямые Bot API calls в основных runtime entrypoints `bot/bot.js` и `bot/courier-bot.js`; helpers `tracker.js`, `summary.js`, `route-service.js` и `notify-queue.js` не выполняют прямую отправку сами.
+
+- Main bot: direct `sendMessage` используется для /start, /shop, /help, /orders; ответов на rating/cancel callbacks; отказов и ошибок в `web_app_data`; сообщения об ошибке сохранения заказа. Успешное подтверждение заказа не отправляется напрямую: клиентское/admin уведомления уже записаны в outbox вместе с заказом.
+- Courier bot: direct `sendMessage` / `editMessageText` используется для ответов на команды /today, /route, /status, открытия маршрутной карточки по запросу, callback acknowledgements, подсказок/ошибок в registration, vehicle, photo и route-issue conversations. Это интерактивные ответы инициатору действия, а не фоновые бизнес-уведомления.
+- Direct `answerCallbackQuery` и `editMessageReplyMarkup` используются для короткого подтверждения/закрытия кнопок после уже проверенного callback; сами по себе не доставляют данные другому пользователю.
+- Основные бизнес-уведомления о создании заказа, назначении/передаче маршрута, движении курьера, смене статуса, отмене, недоставке и запросе оценки в проверенных flows используют durable outbox.
+- В просмотренных основных runtime entrypoints прямой `sendPhoto` call не найден. Тестовые fake Telegram transports исключены из production-классификации.
+
+Ограничение: это targeted review двух главных Telegram entrypoints и известных notification modules, а не доказательство отсутствия direct Bot API calls во всех динамически загружаемых/редких модулях. Repo-wide AST/import graph scan остаётся открытым.
