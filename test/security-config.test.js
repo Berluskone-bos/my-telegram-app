@@ -6,30 +6,28 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const { assertSafePricingConfig } = require('../bot/security-config');
 
-test('pricing configuration rejects trusting client prices in production', () => {
-    assert.throws(
-        () => assertSafePricingConfig({ NODE_ENV: 'production', TRUST_CLIENT_PRICES: 'true' }),
-        /TRUST_CLIENT_PRICES запрещён в production/
-    );
+test('client-price trust is rejected in every environment', () => {
+    for (const NODE_ENV of ['production', 'test', 'development', undefined]) {
+        assert.throws(
+            () => assertSafePricingConfig({ NODE_ENV, TRUST_CLIENT_PRICES: 'true' }),
+            /TRUST_CLIENT_PRICES больше не поддерживается/
+        );
+    }
 });
 
-test('pricing configuration allows database-authoritative pricing in production', () => {
-    assert.doesNotThrow(() => assertSafePricingConfig({ NODE_ENV: 'production', TRUST_CLIENT_PRICES: 'false' }));
+test('database-authoritative pricing is allowed when legacy flag is absent or false', () => {
     assert.doesNotThrow(() => assertSafePricingConfig({ NODE_ENV: 'production' }));
+    assert.doesNotThrow(() => assertSafePricingConfig({ NODE_ENV: 'production', TRUST_CLIENT_PRICES: 'false' }));
+    assert.doesNotThrow(() => assertSafePricingConfig({ NODE_ENV: 'test' }));
 });
 
-test('pricing configuration permits explicit client-price trust outside production', () => {
-    assert.doesNotThrow(() => assertSafePricingConfig({ NODE_ENV: 'test', TRUST_CLIENT_PRICES: 'true' }));
-    assert.doesNotThrow(() => assertSafePricingConfig({ NODE_ENV: 'development', TRUST_CLIENT_PRICES: 'true' }));
-});
-
-test('main bot exits before startup when production trusts client prices', () => {
+test('main bot exits before startup when legacy client-price trust flag is enabled', () => {
     const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'bot', 'bot.js')], {
         encoding: 'utf8',
         timeout: 5000,
         env: {
             ...process.env,
-            NODE_ENV: 'production',
+            NODE_ENV: 'test',
             TRUST_CLIENT_PRICES: 'true',
             DATABASE_URL: '',
             BOT_TOKEN: '',
@@ -37,5 +35,5 @@ test('main bot exits before startup when production trusts client prices', () =>
         }
     });
     assert.equal(result.status, 1, 'main bot must exit with status 1');
-    assert.match(result.stderr, /TRUST_CLIENT_PRICES запрещён в production/);
+    assert.match(result.stderr, /TRUST_CLIENT_PRICES больше не поддерживается/);
 });
