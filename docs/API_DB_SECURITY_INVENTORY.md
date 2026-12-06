@@ -1,6 +1,6 @@
 # Реестр API и операций с БД — security inventory
 
-> Снимок исходников: ветка `main`, commit `591b3b0a27f110bfb154042ebdf696bb1ecb02f9` (2026-11-29).
+> Снимок исходников: ветка `main`, commit `bc8bde7be2635fabab49d42e6a346e04bfe0988b` (2026-12-06; merge PR #372).
 > Назначение: инвентаризация поверхности атаки перед завершением IDOR/BOLA-аудита.
 > Статус документа: **инвентаризация начата; security verdict по каждому маршруту и DB-операции ещё не вынесен**.
 >
@@ -1268,3 +1268,79 @@ Re-read `bot/admin-permissions.js` and the permission integration tests while tr
 - `test/admin-permissions.test.js`, `test/admin-dashboard-rbac.pg.test.js`, and `test/workspace-calendar.pg.test.js` cover role gates, data masking and self-update ownership.
 
 No privilege escalation was confirmed in the reviewed role matrix. Keep role-specific response filters on broad DB adapter methods; middleware authorization alone does not justify returning every field to every role.
+
+
+## 45. 06.12.2026 — Continued DB adapter trace, outbox recipient binding (first pass), and approved scheduling policy
+
+### Approved scheduling data scope
+
+- Product owner explicitly confirmed that the operator's existing `orders.schedule` access remains unchanged.
+- The unassigned-order scheduling queue may continue to expose the limited fields needed to arrange delivery: customer name, delivery address, payment type/status, and delivery status/date.
+- Phone number remains excluded. Financial totals remain separately permission-gated by `sales.view`. This is a purpose-limited scheduling capability, not general `customers.view` access.
+- No permission or response-filter code was changed for this decision.
+
+### DB adapter ownership trace — additional method families
+
+- Courier self-service profile mutation `updateCourier(courierId, updates, expectedTelegramId)` uses an allowlist of `vehicle_type` / `license_plate` and SQL predicates for both courier row ID and Telegram ID, plus active/non-archived state.
+- Courier route reads distinguish broad admin methods (`getRoutes`, `getRouteById`) from courier-scoped methods (`getRouteByIdForCourier`, `getRoutesByDateAndCourier`). Courier-scoped SQL binds route and courier IDs and requires an active, non-archived courier.
+- Route handoff, stop acceptance, route start, stage changes, failure, completion, ETA and photo updates bind the expected route/courier context in SQL or within the same transaction. Stop mutations lock route/stop rows and re-check current ownership and courier activity before committing.
+- Customer history, hide, bonus, turnover, loyalty and idempotency lookups remain user-scoped in SQL. Broad order/customer/product/stock methods return administrative datasets and therefore depend on the verified admin middleware, permission gate and role-specific response filters at their callers.
+- `getOrderByNumber` remains a legacy alias to primary-key lookup; `getOrderByOrderNumber` is the actual public order-number lookup. Do not interchange them.
+- `deleteAllOrders` remains a destructive, dormant adapter method with no runtime caller found in the prior static scan. It is not exposed by a registered HTTP route in the reviewed route inventory. Treat it as high-risk dormant code; do not call it from production paths. A separate decision is still needed on removing it or restricting it to test-only use.
+- This is a continued manual trace, not yet a complete method-by-method sign-off for all 67 runtime-called public methods. Dynamic aliases, wrappers and external callers remain in scope.
+
+### Outbox recipient binding — first pass
+
+Reviewed the recipient construction and message-edit paths in `bot/courier-bot.js`, `bot/route-service.js`, `bot/cancel-flow.js`, `bot/tracker.js`, `bot/route-sheet.js`, `bot/summary.js`, and `bot/outbox.js`.
+
+- Admin notifications resolve to the configured `ADMIN_CHAT_ID`; admin action buttons separately validate the Telegram sender against `ADMIN_USER_IDS`.
+- Client notifications in the reviewed delivery/status/cancellation paths use `orders.user_id` or `route_stops.client_chat_id` copied from the server-side order record, not a request-supplied recipient.
+- Courier route notifications use the Telegram ID from the selected courier record. Route creation and transfer obtain order/route/courier records server-side; route transfer validates source ownership, target courier activity and active-route state before queuing notifications.
+- Cancellation notices derive recipients from the linked route courier and trusted order row inside the order-status transaction.
+- Tracker widget edits resolve the existing widget by its server-side kind/reference and bind the Telegram chat/message from the stored widget record. Tracker rating additionally checks sender/chat equality, widget-to-message binding, order ownership and delivered status before the owner-scoped rating method.
+- Route-stop message deletion/editing resolves the stored courier chat/message IDs from `route_stops`. The transfer path supersedes pending assignment messages and queues dependent deletion jobs, so an in-flight send is allowed to finish before its old message is revoked.
+- No confirmed cross-user recipient substitution was found in these reviewed producer paths. The review is a first pass: all remaining outbox producers, generic `enqueue` callers, and notification state transitions still require a complete caller inventory and negative tests before global sign-off.
+
+### Status
+
+- Approved `orders.schedule` data scope: **CONFIRMED — NO CODE CHANGE**.
+- Reviewed DB adapter families above: **STATIC_REVIEWED**; the complete 67-method caller matrix is still **IN_PROGRESS**.
+- Outbox recipient binding: **FIRST_PASS_STATIC_REVIEWED**; not globally closed.
+- Global IDOR/BOLA audit: **IN_PROGRESS**. No overall security sign-off is granted by this entry.
+
+
+## 46. 06.12.2026 — New-order notification recipient trace
+
+- `POST /api/order` validates Telegram-signed `X-Telegram-Init-Data`; `userId` and `userName` are then overwritten from the verified Telegram user before the order is persisted.
+- The Web App Telegram-message path uses `bindWebAppOrderIdentity` to bind identity to a private message sender; JSON-provided `userId`, `userName` and `chat_id` are not authoritative.
+- `saveOrderToDb` is the only reviewed construction path for `buildNotifications`: its callback closes over the server-authenticated order object. `buildOrderNotifications` addresses the client using `order.userId`, while the admin notification uses configured `ADMIN_CHAT_ID`. The user-controlled Web App JSON does not select either recipient.
+- `db-adapter._createOrderOnce` invokes the callback inside the order transaction. The adapter's callback parameter is an internal code trust boundary, not a request field; keep it supplied only by trusted server modules. The generic outbox `enqueue` itself does not authenticate recipients and must never be exposed as a client-facing API.
+- `test/main-telegram-handler-security.pg.test.js` verifies that spoofed Web App `userId` / `chat_id` do not redirect the client notification and that the admin notification remains bound to `ADMIN_CHAT_ID`.
+- `test/outbox.pg.test.js` covers outbox deduplication, dependency ordering, delivery retries, route-sheet deletion target resolution from the original sent row, and widget deactivation during route-message revocation.
+- Result: no confirmed recipient substitution found in the reviewed new-order path. Remaining outbox producer inventory and broader DB caller reconciliation are still open; this is not global sign-off.
+
+
+## 47. 06.12.2026 — Additional direct-SQL identity stores and admin-session boundary
+
+A follow-up repository-wide code-search pass found direct-SQL modules not included in the earlier `bot/*.js` adapter caller inventory. The following modules were reviewed:
+
+- `bot/admin-auth.js`: staff login selects by normalized login and verifies the stored scrypt hash; staff session creation re-locks the account row and rechecks active state plus the exact password hash before inserting the session. `verifyAdmin` resolves the current role from the linked `admin_users` row, rejects disabled/deleted staff accounts, checks expiry and idle timeout, performs a conditional session touch before continuing, sets `no-store`, and rejects unsafe cross-origin requests. Staff role/active/password updates revoke that user's sessions; staff routes require `staff.manage`. Legacy key sessions remain separately identified and disabled when the key is absent.
+- `bot/telegram-state-store.js`: conversation state is keyed by the composite `(bot_name, chat_id, user_id, state_key)`; reads, takes and clears include all four predicates, and expired state is not returned. The message handlers separately enforce private-chat sender/chat equality before using this store.
+- `bot/telegram-update-inbox.js`: update identity is `(bot_name, update_id)`; renew/complete/fail mutations additionally require the current random lease token and `processing` status. This prevents a stale worker from completing or failing an update after another worker has reclaimed its lease. The webhook secret and Telegram sender checks remain upstream trust boundaries.
+- `bot/widget-store.js`: widget records are keyed by `(kind, ref)`; message lookup binds `kind + chat_id + message_id + active`. The store is a generic internal persistence layer, not an authorization layer by itself. Tracker callers must retain sender/order-owner checks; route-sheet callers must retain the route/courier owner check before queuing edits.
+- `bot/route-sheet.js`: `loadSheet` queries only a route matching both route ID and expected courier ID and requires that courier to be active/non-archived. The route-sheet integration test verifies a foreign courier ID cannot queue an edit.
+- Archived snippets under `project-files/archive-vps/` also contain SQL but are archived reference material, not imported by the active runtime. They are excluded from runtime IDOR conclusions unless reactivated.
+
+### Test evidence reviewed
+
+- `test/admin-auth.pg.test.js`: login/session cookie behaviour, brute-force limits, CSRF/origin rejection and audit logging.
+- `test/widgets.pg.test.js`: tracker and route widget flows; route-sheet edits are rejected for a mismatched courier ID and for a missing widget.
+- `test/courier-guard.pg.test.js`: courier message/callback boundaries and route/stop ownership negative cases.
+- `test/main-telegram-handler-security.pg.test.js`: Telegram sender identity and outbox recipient spoofing checks.
+
+### Result and remaining gaps
+
+- No confirmed IDOR/BOLA was found in these additional identity/session stores during this pass.
+- The generic widget/outbox stores deliberately do not independently authenticate a caller; their security depends on the trusted internal producer and the resource-owner checks immediately before use. They must not be exposed directly to HTTP or Telegram payloads.
+- Repository-wide direct-SQL search now includes the above active modules. A full AST/data-flow review and complete reconciliation of every generic store/outbox callsite remain outstanding.
+- Global IDOR/BOLA status remains **IN_PROGRESS**.
