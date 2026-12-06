@@ -38,6 +38,7 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
     });
     assert.ok(order && order.id);
     assert.equal(await db.updateOrderStatus(order.id, 'CONFIRMED'), true);
+    let ratingCourierId = null, ratingOrderId = null, ratingRouteId = null;
 
     // Ask the OS for an unused ephemeral port; random fixed ranges can collide with other test workers.
     const port = 0;
@@ -64,7 +65,10 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
     child.stderr.on('data', d => log += d);
     t.after(async () => {
         child.kill();
-        await pool.query("DELETE FROM telegram_update_inbox WHERE bot_name = 'main' AND update_id = ANY($1::bigint[])", [[910001, 910002, 910003, 910004, 910005]]);
+        await pool.query("DELETE FROM telegram_update_inbox WHERE bot_name = 'main' AND update_id = ANY($1::bigint[])", [[910001, 910002, 910003, 910004, 910005, 910006, 910007, 910008]]);
+        if (ratingRouteId) { await pool.query('DELETE FROM route_stops WHERE route_id = $1', [ratingRouteId]); await pool.query('DELETE FROM delivery_routes WHERE id = $1', [ratingRouteId]); }
+        if (ratingOrderId) await pool.query('DELETE FROM orders WHERE id = $1', [ratingOrderId]);
+        if (ratingCourierId) await pool.query('DELETE FROM couriers WHERE id = $1', [ratingCourierId]);
         await pool.query("DELETE FROM notification_outbox WHERE payload::text LIKE $1", [`%777005%`]);
         await pool.query("DELETE FROM notification_outbox WHERE dedup_key IN (SELECT 'order-admin:' || id FROM orders WHERE user_id = 777005)");
         await pool.query("DELETE FROM widget_messages WHERE kind = 'tracker' AND ref IN (SELECT order_number FROM orders WHERE user_id = 777005)");
@@ -139,12 +143,14 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
         telegram_id: ratingOwnerId + 2, telegram_user: 'rating-test',
         vehicle_type: 'авто', zones: ['spb'], is_active: true
     });
+    ratingCourierId = ratingCourier.id;
     const ratingOrder = await db.createOrder({
         order_number: 'AP-TG-rate-' + suffix, user_id: ratingOwnerId, user_name: 'Владелец оценки',
         name: 'Тестовый товар', phone: '+79990000002', address: 'Тестовый адрес оценки',
         zone: 'spb', city: 'Санкт-Петербург', street: 'Тестовая', house: '2',
         items: [], subtotal: 100, total: 100, idempotency_key: 'tg_rate_' + suffix
     });
+    ratingOrderId = ratingOrder.id;
     const mskDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(new Date());
     const ratingRoute = await db.createRoute({
         route_number: 'RT-' + suffix, route_date: mskDate,
@@ -156,16 +162,10 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
             status: 'pending', comment: ''
         }]
     });
+    ratingRouteId = ratingRoute.id;
     const ratingStopId = ratingRoute.stops[0].id;
     await pool.query("UPDATE orders SET status = 'DELIVERED' WHERE id = $1", [ratingOrder.id]);
     await pool.query("UPDATE route_stops SET status = 'delivered' WHERE id = $1", [ratingStopId]);
-    t.after(async () => {
-        await pool.query("DELETE FROM telegram_update_inbox WHERE bot_name = 'main' AND update_id = ANY($1::bigint[])", [[910001, 910002, 910003, 910004, 910005, 910006, 910007, 910008]]);
-        await pool.query('DELETE FROM route_stops WHERE route_id = $1', [ratingRoute.id]);
-        await pool.query('DELETE FROM delivery_routes WHERE id = $1', [ratingRoute.id]);
-        await pool.query('DELETE FROM orders WHERE id = $1', [ratingOrder.id]);
-        await pool.query('DELETE FROM couriers WHERE id = $1', [ratingCourier.id]);
-    });
 
     await sendUpdate({
         update_id: 910007,
