@@ -1378,3 +1378,42 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 - This remains a manual static review of the named routes/modules and their tests, not a complete automated AST/data-flow proof.
 - Remaining audit work: reconcile every DB adapter method and every generic outbox/widget producer/caller; inspect any dynamic aliases/wrappers and test all relevant negative cases on the current code snapshot.
 - Global IDOR/BOLA status remains **IN_PROGRESS**. No overall security sign-off is granted by this entry.
+
+
+## 49. 06.12.2026 — Continued DB adapter trace: customer ledger, referral, catalogue, stock and analytics
+
+### Customer-owned ledger and history methods
+
+- `getBonusBalance(userId)`, `getBonusSummary(userId)`, `getCustomerTurnover(userId)`, and `getLoyalty(userId)` bind all customer ledger/order reads to the authenticated `userId`.
+- `getOrdersByUser(userId)` filters by `orders.user_id` and `customer_hidden = false`; `hideOrdersForUser(userId, orderNumbers)` updates only rows matching both the signed owner ID and submitted order numbers, and only for terminal statuses.
+- `getOrderByIdempotencyKey(userId, key)` scopes idempotency lookup to the owner ID plus key. The API obtains the owner ID from signed Telegram initData, not request body/query.
+- Referral bonus grant/reversal helpers receive the trusted order row inside the order transaction and use its stored `referrer_id`, `user_id` and `order_id`; they do not accept a client-selected ledger owner.
+- No cross-customer ledger/history access was identified in these methods.
+
+### Referral-code enumeration — intentional behaviour / privacy note
+
+- Referral codes are deliberately formatted as `REF-<Telegram ID>`, per the existing referral-program design.
+- Authenticated `GET /api/referral/check` validates whether a supplied code maps to a known customer and returns a boolean result. The phone query parameter is deliberately ignored; the endpoint does not reveal whether an arbitrary phone matches the referrer's stored phone.
+- The endpoint is rate-limited (30 requests per minute per current route policy) and requires signed Telegram initData.
+- Because the code embeds the Telegram ID and the endpoint returns validity, it inherently permits an authenticated user to test whether a candidate ID has a customer/referral record. This is not a cross-user record read and is consistent with the current shareable-code design, but it is a privacy trade-off rather than a zero-disclosure design.
+- No change made. If the owner later wants to prevent account-existence probing, replace sequential/predictable ID-based codes with random opaque referral tokens and return a uniform invalid response. This would require a product/data migration decision, not an unreviewed security patch.
+
+### Discounts, delivery zones, catalogue and inventory
+
+- `getDiscountByCode` reads only active, date-valid, in-limit promo records using a parameterized code lookup; order placement performs the server-side eligibility/usage transaction.
+- `getZoneByCode` and `getZones` expose active delivery-zone configuration used by checkout; they do not return customer/order records.
+- `getPublicCatalog` returns the public product catalogue and intentionally exposes only a coarse stock state plus a small stock-left band (1–5); it strips raw stock before returning. Admin catalogue methods are broad and remain behind `products.view` / `settings.manage` plus role filters.
+- `getStockMovements(productId)` is a broad product-specific history method; its HTTP caller validates a positive numeric ID and requires `inventory.view`. Stock writes require `inventory.manage`, an allowlisted payload and expected-stock compare-and-set. The adapter records actor ID/role and reason in the same transaction.
+- `getDayStats` / `getAnalytics` return dispatch and financial aggregates; their HTTP routes are permission-gated, and financial fields are masked when the caller lacks `sales.view`.
+
+### High-risk dormant method reaffirmed
+
+- `deleteAllOrders()` has no runtime caller found in the static caller scan. It deletes all routes, stops and orders inside a transaction after attempting to restore stock for active orders. The method is destructive and must remain unreachable from request handlers; consider removing it or moving it into a test-only utility in a separately reviewed change.
+- Broad `getOrderById`, `getOrderByOrderNumber`, `getOrders`, `getAllProducts` and `getStockMovements` are data-access methods, not authorization boundaries. Their callers must retain the documented admin middleware/permission and response filters.
+
+### Status
+
+- Customer ledger/history/referral methods: **STATIC_REVIEWED**.
+- Referral-code account-existence behaviour: **DOCUMENTED DESIGN TRADE-OFF; NO CODE CHANGE**.
+- Catalogue/inventory/analytics methods: **STATIC_REVIEWED** at the named API callers.
+- Complete DB adapter caller reconciliation and generic outbox/widget callsite audit remain **IN_PROGRESS**. Global IDOR/BOLA status remains **IN_PROGRESS**.
