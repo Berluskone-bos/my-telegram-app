@@ -1573,7 +1573,7 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 - Manager/operator не могут выполнить warehouse status write; warehouse не может переместить заказ из SHIPPING обратно в READY_FOR_SHIPMENT.
 - Retry существующей failed outbox row проверяется для всех трёх не-admin ролей: каждый получает 403, строка остаётся `failed`; admin получает 202, строка переходит в `pending`.
 - Foreign Origin и отсутствующий Origin для unsafe admin requests отклоняются с 403.
-- Для role-based read endpoints проверяются ожидаемые роли на реальных маршрутах; отдельно проверяется маскирование nested item price/internal product ID для warehouse detail и сохранение ранее согласованного operator order detail scope.
+- Для role-based read endpoints проверяются ожидаемые роли на реальных маршрутах; отдельно проверяется маскирование nested item price/internal product ID для warehouse detail и фактическое раскрытие полей operator order detail; границы этого доступа требуют отдельного решения (см. §52.5).
 - Тесты также проверяют approval endpoints, staff object mutation и отзыв сессии после смены пароля.
 
 ### 52.3 Coverage and interpretation
@@ -1594,3 +1594,20 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 5. Продолжить review webhook/admin session race conditions и sensitive read response filters.
 
 Глобальный IDOR/BOLA статус остаётся **IN_PROGRESS**. Изменён только этот документ; production code, API, DB schema, permissions и Railway configuration не менялись.
+
+
+### 52.5 Policy discrepancy requiring owner decision — operator order detail
+
+Сверка `bot/admin-order-visibility.js` с `test/admin-api-rbac.pg.test.js` выявила важное отличие между ранее согласованным scheduling scope и фактическим доступом к отдельному endpoint `GET /api/orders/:id`.
+
+- Operator detail allowlist сейчас включает `phone`, `address`, `items`, `total`, `payment` и `comment`.
+- Вложенные `items` передаются без удаления line `price`; integration test прямо утверждает, что operator получает item price, order total и payment method без `sales.view`.
+- Operator list allowlist также содержит `phone` и `total`.
+- Warehouse detail, напротив, очищает nested items до `name`, `volume`, `qty`, без line price/internal product ID; warehouse list/detail не включают финансовые суммы.
+- Ранее отдельно согласованный доступ оператора к очереди планирования доставки не включал телефон и оставлял финансовые суммы под отдельным `sales.view`. Это согласование само по себе не подтверждает разрешение раскрывать эти поля через общий order detail/list API.
+
+**Это не подтверждённый IDOR**: доступ регулируется ролью, но может быть избыточным раскрытием данных / несоответствием принципу минимальных привилегий. Production code не менялся; текущие тесты подтверждают именно существующее поведение.
+
+До решения владельца сохраняем поведение без изменений и не заявляем, что operator order detail scope уже одобрен. Требуется отдельное решение: оставить ли оператору полный detail payload (включая телефон, суммы, цены строк и комментарий) или сузить его до данных, необходимых для обработки и доставки заказа. Аналогично следует отдельно решить, должен ли order list показывать оператору телефон и total.
+
+Открытый вопрос влияет на privacy/data minimization и тестовые ожидания; он не должен автоматически менять согласованный scheduling queue scope.
