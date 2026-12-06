@@ -39,13 +39,15 @@ test('courier message handlers: чужой sender не потребляет ре
     assert.equal(typeof messageHandler, 'function'); assert.equal(typeof photoHandler, 'function');
     const ownerId = 910000000000 + (Date.now() % 1000000000); const attackerId = ownerId + 1;
     let registeredCourierId = null;
+    let photoOrderId = null;
+    let photoRouteId = null;
     const originalCreateCourier = dbAdapter.createCourier;
     const originalUpdateCourier = dbAdapter.updateCourier;
     t.after(() => { dbAdapter.createCourier = originalCreateCourier; dbAdapter.updateCourier = originalUpdateCourier; });
     const msg = (fromId, chatId, text) => ({ message_id: 1, from: { id: fromId, first_name: 'Тест', username: 'test_user' }, chat: { id: chatId, type: 'private' }, text });
     const runCommand = async (command, update) => { const match = courierBot.textHandlers.find(item => item.regex.test(command)); assert.ok(match, 'команда зарегистрирована: ' + command); await match.handler(update); await messageHandler(update); };
     const runMessage = async update => messageHandler(update);
-    t.after(async () => { if (registeredCourierId) await pool.query('DELETE FROM notification_outbox WHERE dedup_key = $1', [`courier-registration:${registeredCourierId}`]); await pool.query("DELETE FROM telegram_bot_states WHERE bot_name = 'courier' AND (chat_id = ANY($1::bigint[]) OR user_id = ANY($1::bigint[]))", [[ownerId, attackerId]]); await pool.query('DELETE FROM couriers WHERE telegram_id = ANY($1::bigint[])', [[ownerId, attackerId]]); await pool.end(); });
+    t.after(async () => { if (photoRouteId) { await pool.query('DELETE FROM route_stops WHERE route_id = $1', [photoRouteId]); await pool.query('DELETE FROM delivery_routes WHERE id = $1', [photoRouteId]); } if (photoOrderId) await pool.query('DELETE FROM orders WHERE id = $1', [photoOrderId]); if (registeredCourierId) await pool.query('DELETE FROM notification_outbox WHERE dedup_key = $1', ['courier-registration:' + registeredCourierId]); await pool.query("DELETE FROM telegram_bot_states WHERE bot_name = 'courier' AND (chat_id = ANY($1::bigint[]) OR user_id = ANY($1::bigint[]))", [[ownerId, attackerId]]); await pool.query('DELETE FROM couriers WHERE telegram_id = ANY($1::bigint[])', [[ownerId, attackerId]]); await pool.end(); });
     await runCommand('/start', msg(ownerId, ownerId, '/start'));
     await runMessage(msg(attackerId, attackerId, 'Злоумышленник\n+79991234567\nавто'));
     assert.equal((await pool.query('SELECT 1 FROM couriers WHERE telegram_id = $1', [attackerId])).rowCount, 0, 'чужое сообщение не создаёт курьера');
@@ -89,6 +91,66 @@ test('courier message handlers: чужой sender не потребляет ре
     dbAdapter.updateCourier = originalUpdateCourier;
     assert.equal(await stateStore.get(ownerId, ownerId), null, 'после успешной смены транспорта состояние очищено');
     assert.equal((await pool.query('SELECT vehicle_type FROM couriers WHERE id = $1', [registered.id])).rows[0].vehicle_type, 'пешком', 'повтор обновляет профиль владельца');
+    // Полный photo-order flow: фото можно привязать только к pending stop активного маршрута владельца.
+    const photoOrder = await dbAdapter.createOrder({
+        order_number: 'AP-photo-' + Date.now(), user_id: ownerId, user_name: 'Тестовый клиент',
+        name: 'Тестовый товар', phone: '+79990000000', address: 'Тестовый адрес фото',
+        zone: 'spb', city: 'Санкт-Петербург', street: 'Тестовая', house: '1',
+        items: [], subtotal: 100, total: 100, idempotency_key: 'courier-photo-' + ownerId
+    });
+    photoOrderId = photoOrder.id;
+    for (const status of ['CONFIRMED', 'ASSEMBLING', 'READY_FOR_SHIPMENT']) {
+        assert.equal(await dbAdapter.updateOrderStatus(photoOrder.id, status), true);
+    }
+    const mskDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(new Date());
+    const photoRoute = await dbAdapter.createRoute({
+        route_number: 'PH-' + String(ownerId).slice(-8), route_date: mskDate,
+        courier_id: registered.id, status: 'assigned', total_orders: 1, enforceReadyOrders: true,
+        stops: [{
+            order_id: String(photoOrder.id), order_number: photoOrder.order_number,
+            address: photoOrder.address, phone: photoOrder.phone, client_name: photoOrder.user_name,
+            client_chat_id: ownerId, amount_to_pay: 0, payment_status: 'paid',
+            status: 'pending', comment: ''
+        }]
+    });
+    photoRouteId = photoRoute.id;
+    courierBot.calls.length = 0;
+    await photoHandler({
+        message_id: 501, from: { id: ownerId, first_name: 'Иван' },
+        chat: { id: ownerId, type: 'private' },
+        photo: [{ file_id: 'small-photo' }, { file_id: 'trusted-photo-file-id' }]
+    });
+    assert.ok(courierBot.calls.some(call => call[0] === 'sendMessage' && /К какому заказу привязать/.test(call[2])),
+        'владелец получает запрос номера заказа после фото');
+    assert.equal((await stateStore.get(ownerId, ownerId))?.payload?.fileId, 'trusted-photo-file-id',
+        'сохраняется file_id фотографии максимального размера');
+    await messageHandler(msg(attackerId, ownerId, photoOrder.order_number));
+    assert.equal((await pool.query('SELECT photo_file_id FROM route_stops WHERE route_id = $1', [photoRoute.id])).rows[0].photo_file_id,
+        null, 'чужой sender не может завершить привязку фотографии');
+    assert.equal((await stateStore.get(ownerId, ownerId))?.type, 'photo_order',
+        'чужое сообщение не потребляет состояние владельца');
+
+    // Временная ошибка БД не должна терять состояние photo_order: повтор того же сообщения завершает привязку.
+    let failPhotoOnce = true;
+    const originalUpdateStopPhoto = dbAdapter.updateStopPhoto;
+    t.after(() => { dbAdapter.updateStopPhoto = originalUpdateStopPhoto; });
+    dbAdapter.updateStopPhoto = async (...args) => {
+        if (failPhotoOnce) {
+            failPhotoOnce = false;
+            throw Object.assign(new Error('simulated photo ECONNRESET'), { code: 'ECONNRESET' });
+        }
+        return originalUpdateStopPhoto.apply(dbAdapter, args);
+    };
+    const bindPhotoMessage = msg(ownerId, ownerId, photoOrder.order_number);
+    await assert.rejects(messageHandler(bindPhotoMessage), /simulated photo ECONNRESET/);
+    assert.equal((await stateStore.get(ownerId, ownerId))?.type, 'photo_order',
+        'состояние привязки фото сохраняется после временной ошибки БД');
+    await messageHandler(bindPhotoMessage);
+    dbAdapter.updateStopPhoto = originalUpdateStopPhoto;
+    assert.equal((await pool.query('SELECT photo_file_id FROM route_stops WHERE route_id = $1', [photoRoute.id])).rows[0].photo_file_id,
+        'trusted-photo-file-id', 'после повтора фото привязано к остановке активного маршрута');
+    assert.equal(await stateStore.get(ownerId, ownerId), null, 'после успешной привязки состояние очищено');
+
     courierBot.calls.length = 0;
     await photoHandler({ from: { id: attackerId }, chat: { id: ownerId, type: 'private' }, photo: [{ file_id: 'forged-photo' }] });
     assert.equal(courierBot.calls.some(call => call[0] === 'sendMessage'), false, 'чужой sender не начинает photo-order flow в чужом чате');

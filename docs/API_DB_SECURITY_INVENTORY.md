@@ -1056,7 +1056,7 @@ CRM использует текущие server-side auth/session и DB adapter c
 - Старые ad-hoc сообщения `sendRouteDetails`, которые уже были отправлены до передачи и не имеют сохранённого message ID, нельзя гарантированно удалить задним числом. Новые запросы после transfer больше не раскрывают переданные stops; tracked assignment messages и outbox route sheet удаляются при передаче. Снимки экрана/копии, сохранённые до передачи, технически отозвать невозможно.
 - Outbox удаляет sent/skipped rows старше 14 дней. Для route-sheet widget остаётся `widget_messages` запись, но если исходная outbox row уже purged, delete job по dedup key не сможет восстановить message ID; в таком редком сценарии widget деактивируется, но его старое содержимое может остаться в Telegram. Для fallback plain-text route sheet после purge message ID не хранится отдельно. Courier-scoped DB read всё равно сразу перестаёт возвращать transferred stops.
 - Статус: **CONFIRMED_BOLA — FIXED, MERGED AND DEPLOYED TO PRODUCTION**. PR #332 merged as `fcc32b119c3fd6c481e4939b4de0feb00fca8a62`; GitHub test/build/deploy checks succeeded; Railway deployment `ced4bad5-d50d-4e9a-827e-9406082583e6` is `SUCCESS`, `gulf-bot` is online (1/1), PostgreSQL is online, `pendingWork` is empty, and runtime logs contain `БОТ ГОТОВ`.
-- **Manual production smoke test remains open:** transfer a real test route A→B; verify A cannot retrieve transferred addresses from stale route buttons or route sheet, B sees the assigned stops and can complete delivery. Do not use a real customer route for this test.
+- **Manual production smoke test confirmed by owner 06.12.2026:** владелец выполнил передачу тестового маршрута A→B и подтвердил, что сценарий работает. Не использовать реальные клиентские маршруты для повторных проверок.
 ## 35. 30.11.2026 — outbox recipient binding and producer review
 
 ### Recipient sources
@@ -1119,3 +1119,12 @@ CRM использует текущие server-side auth/session и DB adapter c
 - `bot/courier-bot.js`: the direct order lookup used by the main admin cancellation callback is reached only after the trusted-admin guard; Telegram identity binding for the main bot was tightened in PR #343.
 
 - Status: **COURIER_MUTATOR_OWNER_BOUNDARY_CLOSED + PROTECTED_ADMIN_ROUTE_MATRIX_COMPLETE + REVIEWED_SUBSET_ONLY**. This is not completion of the full DB adapter method→caller map, all direct SQL/AST inventory, public/user API audit, all Telegram command/callback paths or the global IDOR/BOLA audit. Dynamic wrappers and every exported adapter method still require a complete caller map.
+
+## 39. 06.12.2026 — IDOR/BOLA audit progress update
+
+- Владелец вручную выполнил production smoke test передачи тестового маршрута от курьера A курьеру B и подтвердил: сценарий работает. Ранее открытый пункт из раздела 34 о ручной проверке A→B закрыт по подтверждению владельца. Это подтверждает пользовательский сценарий передачи, но не закрывает остальные P0.
+- Для курьерского photo-order flow добавлена handler-level PostgreSQL regression-проверка в `test/courier-message-handler-security.pg.test.js`: активный владелец отправляет фото, state сохраняет максимальный `file_id`, чужой sender не может завершить привязку и потребить состояние, временная ошибка DB не теряет состояние, повтор успешно связывает тот же файл с pending stop его маршрута.
+- На момент этой записи новая photo handler regression-проверка добавлена в отдельную ветку и ожидает CI. Она не считается пройденной до зелёного CI.
+- Для `POST /api/order` добавлена негативная интеграционная проверка в `test/order-api.pg.test.js`: два подписанных Telegram-пользователя используют одинаковый `Idempotency-Key`; B должен получить отдельный заказ, а повтор A — только его исходный заказ. Проверка ожидает CI и не считается пройденной до зелёного результата.
+- Следующие P0 после этих тестов: полный caller map DB adapter, оставшиеся Telegram callbacks, outbox producers/retry и прямые SQL callsites.
+- Глобальный статус IDOR/BOLA: **IN_PROGRESS**. Не объявлять аудит завершённым; CRM остаётся BLOCKED до закрытия P0 и отдельного подтверждения владельца.
