@@ -1,8 +1,8 @@
 'use strict';
 
 function assertSafePricingConfig(env = process.env) {
-    if (env.TRUST_CLIENT_PRICES === 'true' && env.NODE_ENV === 'production') {
-        throw new Error('TRUST_CLIENT_PRICES запрещён в production: цены должны проверяться по базе данных.');
+    if (env.TRUST_CLIENT_PRICES === 'true') {
+        throw new Error('TRUST_CLIENT_PRICES больше не поддерживается: удалите эту переменную. Цены всегда проверяются по базе данных.');
     }
 }
 

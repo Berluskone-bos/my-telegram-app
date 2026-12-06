@@ -31,7 +31,6 @@ const WEBHOOK_PATH    = '/webhook/main';
 const WEBHOOK_SECRET  = process.env.WEBHOOK_SECRET;
 const ADMIN_API_KEY   = process.env.ADMIN_API_KEY;
 const STATIC_DIR      = process.env.STATIC_DIR || path.join(__dirname, '..', 'public');
-const TRUST_CLIENT_PRICES = process.env.TRUST_CLIENT_PRICES === 'true';
 const { assertSafePricingConfig } = require('./security-config');
 const rawInitDataTtl = process.env.INIT_DATA_TTL_SEC;
 const parsedInitDataTtl = rawInitDataTtl === undefined ? 3600 : Number(rawInitDataTtl);
@@ -100,20 +99,15 @@ const hasGetDiscount  = typeof db.getDiscountByCode === 'function';
 const hasCancelByNum  = typeof db.cancelOrderByNumber === 'function';
 const hasUpdateStatus = typeof db.updateOrderStatus === 'function';
 
-if (!TRUST_CLIENT_PRICES && !hasGetProduct) {
-    console.error('[ОШИБКА] db-adapter.getProductById отсутствует — нельзя безопасно валидировать цены.');
-    console.error('        Либо реализуйте метод, либо запустите с TRUST_CLIENT_PRICES=true (НЕБЕЗОПАСНО).');
+if (!hasGetProduct) {
+    console.error('[ОШИБКА] db-adapter.getProductById отсутствует — цены должны проверяться по базе данных.');
     process.exit(1);
 }
 if (!hasCancelByNum && !hasUpdateStatus) {
     console.error('[ОШИБКА] db-adapter должен иметь cancelOrderByNumber или updateOrderStatus.');
     process.exit(1);
 }
-if (!TRUST_CLIENT_PRICES) {
-    console.log('[OK] Цены валидируются по БД (getProductById)');
-} else {
-    console.warn('[!!!] TRUST_CLIENT_PRICES=true — цены берутся от клиента. Только для отладки!');
-}
+console.log('[OK] Цены валидируются по БД (getProductById)');
 if (!hasGetDiscount) {
     console.warn('[ВНИМАНИЕ] db.getDiscountByCode отсутствует — промокоды работать не будут');
 }
@@ -227,23 +221,14 @@ async function validateOrder(raw, userId = null) {
 
         let name, volume, price;
 
-        if (TRUST_CLIENT_PRICES) {
-            // отладочная ветка — не для прода
-            price = Number(it.price);
-            if (!Number.isFinite(price) || price <= 0 || price > 10_000_000) {
-                return { ok: false, error: 'bad price' };
-            }
-            name   = String(it.name   || '').trim().slice(0, 200);
-            volume = String(it.volume || '').trim().slice(0, 50);
-        } else {
-            // цена — ТОЛЬКО из БД
-            const prod = await db.getProductById(productId);
-            if (!prod) return { ok: false, error: `unknown product ${productId}` };
-            price = Number(prod.price);
-            if (!Number.isFinite(price) || price <= 0) return { ok: false, error: 'bad product price in DB' };
-            name   = String(prod.name   || prod.title || '').slice(0, 200);
-            volume = String(prod.volume || '').slice(0, 50);
-        }
+        // Цена, название и объём берутся только из доверенной записи каталога в БД.
+        // Любые значения цены/названия/объёма из запроса клиента игнорируются.
+        const prod = await db.getProductById(productId);
+        if (!prod) return { ok: false, error: `unknown product ${productId}` };
+        price = Number(prod.price);
+        if (!Number.isFinite(price) || price <= 0) return { ok: false, error: 'bad product price in DB' };
+        name   = String(prod.name || prod.title || '').slice(0, 200);
+        volume = String(prod.volume || '').slice(0, 50);
 
         if (!name) return { ok: false, error: 'empty product name' };
 
@@ -1163,7 +1148,7 @@ db.init().then(async () => {
         console.log('  БОТ ГОТОВ');
         console.log('═══════════════════════════════════════════');
         console.log('  initData: обязателен (TTL ' + INIT_DATA_TTL_SEC + 's)');
-        console.log('  Цены: ' + (TRUST_CLIENT_PRICES ? 'от клиента (!)' : 'из БД'));
+        console.log('  Цены: только из БД (серверная проверка)');
         console.log('  Rate-limit /api/order: 20/min');
         console.log('  Durable Telegram update inbox: 24 часа');
         console.log('');
