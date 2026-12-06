@@ -1661,3 +1661,23 @@ Relevant integration/unit suites include `test/admin-api-rbac.pg.test.js`, `test
 Remaining gap: this is a manual registration-to-test reconciliation, not yet an automated exhaustive route inventory. Some route groups are covered by shared middleware tests and service-specific tests rather than one test per HTTP method/route. The next pass should enumerate every registered handler and record its exact test assertion, especially read-only routes and handlers with manual in-handler permission checks.
 
 **Result:** no new confirmed IDOR/BOLA was found in this route-registration pass. The workspace self-update endpoint has a deliberate and tested object-owner predicate. Global IDOR/BOLA remains **IN_PROGRESS**. No production code, API contract, DB schema, permissions or Railway configuration changed in this pass.
+
+
+
+### 55. Owner decision — operator order list and detail scope (06.12.2026)
+
+Владелец проекта явно подтвердил: **«Оставляем оператору всё»**.
+
+Решение относится к текущему доступу оператора через список и полную карточку заказа и подтверждает сохранение всех перечисленных ниже полей без сужения:
+- телефон клиента;
+- адрес доставки;
+- состав заказа и данные позиций;
+- общая сумма заказа и цены отдельных позиций;
+- способ оплаты;
+- комментарии к заказу.
+
+Следовательно, расхождение, описанное в §52.5, является осознанно принятым владельцем уровнем доступа, а не открытым вопросом для изменения реализации. Текущие allowlists, response filters, permissions и соответствующие тестовые ожидания не менять в рамках этого решения.
+
+Это отдельное согласование полной карточки/списка заказа. Оно не отменяет и не расширяет иные permission boundaries: отдельные финансовые и аналитические endpoints по-прежнему регулируются своими permissions. Ранее согласованный доступ оператора к очереди планирования доставки также остаётся без изменений.
+
+**Изменения production code/API/DB schema/permissions не требуются.** Это решение фиксируется только в документации. Глобальный IDOR/BOLA аудит остаётся **IN_PROGRESS** до завершения остальных проверок.
