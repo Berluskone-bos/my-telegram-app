@@ -34,7 +34,7 @@ test('заказ через API: сообщения клиенту и админ
     t.after(async () => {
         child.kill();
         await pool.query('DELETE FROM notification_outbox');
-        await pool.query("DELETE FROM orders WHERE user_id = 777005");
+        await pool.query("DELETE FROM orders WHERE user_id IN (777005, 777006)");
         await pool.query("DELETE FROM customer_profiles WHERE user_id IN (777005, 777006)");
         await pool.query('DELETE FROM products WHERE id = $1', [pid]);
         await pool.end();
@@ -91,7 +91,7 @@ test('заказ через API: сообщения клиенту и админ
 
     const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': signedInitData(token, { id: 777005, first_name: 'Тест' }) },
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': signedInitData(token, { id: 777005, first_name: 'Тест' }), 'Idempotency-Key': 'shared-cross-user-test-key' },
         body: JSON.stringify({ userId: 777006, userName: 'Поддельное имя', items: [{ productId: pid, qty: 2 }], phone: '+79991112233', address: 'Санкт-Петербург, ул. Тестовая, д. 5, корп. 2, эт. 3', city: 'Санкт-Петербург', street: 'Тестовая',
             house: '5', building: '2', structure: '4', floor: '3', zone: 'spb', deliveryType: 'delivery', payment: 'cash' })
     });
@@ -116,4 +116,30 @@ test('заказ через API: сообщения клиенту и админ
     assert.equal(rows[2].payload.reply_markup.inline_keyboard[0][0].callback_data, `cancel_${order.id}`);
     const tr = (await pool.query(`SELECT active, state FROM widget_messages WHERE kind = 'tracker' AND ref = $1`, [body.orderId])).rows[0];
     assert.ok(tr && tr.active, 'запись о карточке создана вместе с заказом');
+
+    // Одинаковый Idempotency-Key принадлежит пространству конкретного Telegram-пользователя.
+    // Пользователь B не должен получить order_number/total пользователя A.
+    const foreignKeyReuse = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': signedInitData(token, { id: 777006, first_name: 'Другой' }), 'Idempotency-Key': 'shared-cross-user-test-key' },
+        body: JSON.stringify({ userId: 777005, userName: 'Подмена', items: [{ productId: pid, qty: 1 }], phone: '+79990006666',
+            address: 'Другой адрес', city: 'Санкт-Петербург', street: 'Другая', house: '6', zone: 'spb', deliveryType: 'delivery', payment: 'cash' })
+    });
+    const foreignKeyBody = await foreignKeyReuse.json();
+    assert.equal(foreignKeyReuse.status, 200, JSON.stringify(foreignKeyBody));
+    assert.notEqual(foreignKeyBody.orderId, body.orderId, 'тот же ключ у другого пользователя создаёт отдельный заказ');
+    const foreignKeyOrder = (await pool.query('SELECT user_id FROM orders WHERE order_number = $1', [foreignKeyBody.orderId])).rows[0];
+    assert.equal(String(foreignKeyOrder.user_id), '777006', 'владелец второго заказа определяется только из подписанного initData');
+
+    // Для пользователя A тот же ключ возвращает только его собственный заказ, даже если тело отличается.
+    const ownerReplay = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': signedInitData(token, { id: 777005, first_name: 'Тест' }), 'Idempotency-Key': 'shared-cross-user-test-key' },
+        body: JSON.stringify({ items: [{ productId: pid, qty: 1 }], phone: '+79991110000', address: 'Изменённый адрес',
+            city: 'Санкт-Петербург', street: 'Новая', house: '99', zone: 'spb', deliveryType: 'delivery', payment: 'cash' })
+    });
+    const ownerReplayBody = await ownerReplay.json();
+    assert.equal(ownerReplay.status, 200, JSON.stringify(ownerReplayBody));
+    assert.equal(ownerReplayBody.orderId, body.orderId, 'повтор ключа возвращает исходный заказ владельца A');
+    assert.equal(ownerReplayBody.duplicate, true);
 });
