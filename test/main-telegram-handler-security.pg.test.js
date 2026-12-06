@@ -130,6 +130,74 @@ test('main Telegram bot: чужой cancel отклонён; Web App owner бе�
     assert.equal(unchangedAfterGroup.status, 'CONFIRMED',
         'даже доверенный sender не может отменять заказ через callback из group chat');
 
+    // Rating callback must be bound to the Telegram owner of the delivered order,
+    // not merely to a syntactically valid courier/stop pair.
+    const ratingOwnerId = 880000000000 + (suffix % 1000000000);
+    const ratingAttackerId = ratingOwnerId + 1;
+    const ratingCourier = await db.createCourier({
+        name: 'Тестовый курьер оценки', phone: '+79990000001',
+        telegram_id: ratingOwnerId + 2, telegram_user: 'rating-test',
+        vehicle_type: 'авто', zones: ['spb'], is_active: true
+    });
+    const ratingOrder = await db.createOrder({
+        order_number: 'AP-TG-rate-' + suffix, user_id: ratingOwnerId, user_name: 'Владелец оценки',
+        name: 'Тестовый товар', phone: '+79990000002', address: 'Тестовый адрес оценки',
+        zone: 'spb', city: 'Санкт-Петербург', street: 'Тестовая', house: '2',
+        items: [], subtotal: 100, total: 100, idempotency_key: 'tg_rate_' + suffix
+    });
+    const mskDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(new Date());
+    const ratingRoute = await db.createRoute({
+        route_number: 'RT-' + suffix, route_date: mskDate,
+        courier_id: ratingCourier.id, status: 'assigned', total_orders: 1,
+        stops: [{
+            order_id: String(ratingOrder.id), order_number: ratingOrder.order_number,
+            address: ratingOrder.address, phone: ratingOrder.phone, client_name: ratingOrder.user_name,
+            client_chat_id: ratingOwnerId, amount_to_pay: 0, payment_status: 'paid',
+            status: 'pending', comment: ''
+        }]
+    });
+    const ratingStopId = ratingRoute.stops[0].id;
+    await pool.query("UPDATE orders SET status = 'DELIVERED' WHERE id = $1", [ratingOrder.id]);
+    await pool.query("UPDATE route_stops SET status = 'delivered' WHERE id = $1", [ratingStopId]);
+    t.after(async () => {
+        await pool.query("DELETE FROM telegram_update_inbox WHERE bot_name = 'main' AND update_id = ANY($1::bigint[])", [[910001, 910002, 910003, 910004, 910005, 910006, 910007, 910008]]);
+        await pool.query('DELETE FROM route_stops WHERE route_id = $1', [ratingRoute.id]);
+        await pool.query('DELETE FROM delivery_routes WHERE id = $1', [ratingRoute.id]);
+        await pool.query('DELETE FROM orders WHERE id = $1', [ratingOrder.id]);
+        await pool.query('DELETE FROM couriers WHERE id = $1', [ratingCourier.id]);
+    });
+
+    await sendUpdate({
+        update_id: 910007,
+        callback_query: {
+            id: 'foreign-rating',
+            data: `rate_${ratingCourier.id}_${ratingStopId}_5`,
+            from: { id: ratingAttackerId },
+            message: { message_id: 30, chat: { id: ratingAttackerId, type: 'private' } }
+        }
+    });
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.equal((await pool.query('SELECT client_rating FROM route_stops WHERE id = $1', [ratingStopId])).rows[0].client_rating,
+        null, 'чужой Telegram sender не может оценить доставку владельца');
+    assert.equal((await pool.query('SELECT rating_count FROM couriers WHERE id = $1', [ratingCourier.id])).rows[0].rating_count,
+        0, 'отклонённая чужая оценка не меняет рейтинг курьера');
+
+    await sendUpdate({
+        update_id: 910008,
+        callback_query: {
+            id: 'owner-rating',
+            data: `rate_${ratingCourier.id}_${ratingStopId}_5`,
+            from: { id: ratingOwnerId },
+            message: { message_id: 31, chat: { id: ratingOwnerId, type: 'private' } }
+        }
+    });
+    const savedRating = await waitFor(async () => (await pool.query(
+        'SELECT client_rating FROM route_stops WHERE id = $1 AND client_rating = 5', [ratingStopId]
+    )).rows[0], 'владелец не смог оценить доставленный заказ');
+    assert.equal(Number(savedRating.client_rating), 5);
+    assert.equal((await pool.query('SELECT rating_count FROM couriers WHERE id = $1', [ratingCourier.id])).rows[0].rating_count,
+        1, 'оценка владельца учитывается ровно один раз');
+
     const payload = {
         type: 'order',
         userId: 999999,
