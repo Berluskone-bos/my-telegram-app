@@ -1318,3 +1318,29 @@ Reviewed the recipient construction and message-edit paths in `bot/courier-bot.j
 - `test/main-telegram-handler-security.pg.test.js` verifies that spoofed Web App `userId` / `chat_id` do not redirect the client notification and that the admin notification remains bound to `ADMIN_CHAT_ID`.
 - `test/outbox.pg.test.js` covers outbox deduplication, dependency ordering, delivery retries, route-sheet deletion target resolution from the original sent row, and widget deactivation during route-message revocation.
 - Result: no confirmed recipient substitution found in the reviewed new-order path. Remaining outbox producer inventory and broader DB caller reconciliation are still open; this is not global sign-off.
+
+
+## 47. 06.12.2026 — Additional direct-SQL identity stores and admin-session boundary
+
+A follow-up repository-wide code-search pass found direct-SQL modules not included in the earlier `bot/*.js` adapter caller inventory. The following modules were reviewed:
+
+- `bot/admin-auth.js`: staff login selects by normalized login and verifies the stored scrypt hash; staff session creation re-locks the account row and rechecks active state plus the exact password hash before inserting the session. `verifyAdmin` resolves the current role from the linked `admin_users` row, rejects disabled/deleted staff accounts, checks expiry and idle timeout, performs a conditional session touch before continuing, sets `no-store`, and rejects unsafe cross-origin requests. Staff role/active/password updates revoke that user's sessions; staff routes require `staff.manage`. Legacy key sessions remain separately identified and disabled when the key is absent.
+- `bot/telegram-state-store.js`: conversation state is keyed by the composite `(bot_name, chat_id, user_id, state_key)`; reads, takes and clears include all four predicates, and expired state is not returned. The message handlers separately enforce private-chat sender/chat equality before using this store.
+- `bot/telegram-update-inbox.js`: update identity is `(bot_name, update_id)`; renew/complete/fail mutations additionally require the current random lease token and `processing` status. This prevents a stale worker from completing or failing an update after another worker has reclaimed its lease. The webhook secret and Telegram sender checks remain upstream trust boundaries.
+- `bot/widget-store.js`: widget records are keyed by `(kind, ref)`; message lookup binds `kind + chat_id + message_id + active`. The store is a generic internal persistence layer, not an authorization layer by itself. Tracker callers must retain sender/order-owner checks; route-sheet callers must retain the route/courier owner check before queuing edits.
+- `bot/route-sheet.js`: `loadSheet` queries only a route matching both route ID and expected courier ID and requires that courier to be active/non-archived. The route-sheet integration test verifies a foreign courier ID cannot queue an edit.
+- Archived snippets under `project-files/archive-vps/` also contain SQL but are archived reference material, not imported by the active runtime. They are excluded from runtime IDOR conclusions unless reactivated.
+
+### Test evidence reviewed
+
+- `test/admin-auth.pg.test.js`: login/session cookie behaviour, brute-force limits, CSRF/origin rejection and audit logging.
+- `test/widgets.pg.test.js`: tracker and route widget flows; route-sheet edits are rejected for a mismatched courier ID and for a missing widget.
+- `test/courier-guard.pg.test.js`: courier message/callback boundaries and route/stop ownership negative cases.
+- `test/main-telegram-handler-security.pg.test.js`: Telegram sender identity and outbox recipient spoofing checks.
+
+### Result and remaining gaps
+
+- No confirmed IDOR/BOLA was found in these additional identity/session stores during this pass.
+- The generic widget/outbox stores deliberately do not independently authenticate a caller; their security depends on the trusted internal producer and the resource-owner checks immediately before use. They must not be exposed directly to HTTP or Telegram payloads.
+- Repository-wide direct-SQL search now includes the above active modules. A full AST/data-flow review and complete reconciliation of every generic store/outbox callsite remain outstanding.
+- Global IDOR/BOLA status remains **IN_PROGRESS**.
