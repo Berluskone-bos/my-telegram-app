@@ -1480,3 +1480,61 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 - В этом проходе **нового подтверждённого IDOR/BOLA не выявлено**. Это вывод только по перечисленным callers и текущим снимкам кода, не общий security certification.
 - Открыто: AST/data-flow reconciliation всех DB adapter methods, динамических aliases/wrappers и test-only callers; полный producer/caller inventory outbox/widgets; дополнительные negative tests на каждый permission boundary; решение об изоляции/удалении `deleteAllOrders`.
 - Глобальный IDOR/BOLA статус остаётся **IN_PROGRESS**. Production code, API, DB schema, permissions и Railway configuration не менялись.
+
+
+## 51. Notification outbox and widget producer/recipient audit — first complete pass (06.12.2026)
+
+Снимок: `main` commit `9e4502658fcdda492b817d67e15db4d17b04727d`; изменения раздела основаны на статическом просмотре `outbox.js`, `notify-queue.js`, `widget-store.js`, `tracker.js`, `route-sheet.js`, `cancel-flow.js`, `route-service.js`, `summary.js` и producer callsites в `courier-bot.js`.
+
+### 51.1 Trust boundary
+
+- `outbox.enqueue(db, item)` — **не authorization layer**. Метод проверяет только allowlist bot (`client/admin/courier`), допустимую задержку и формат internal edit reference, после чего записывает payload. Он не подтверждает личность адресата, owner заказа или право вызывающего создавать уведомление.
+- Прямой клиентский HTTP/Telegram путь к произвольному enqueue в проверенных runtime-модулях не найден. Producers вызываются из server-side order/route/courier lifecycle, trusted admin commands или внутренних синхронизаторов.
+- Поэтому главный security-контракт — адресат должен браться из доверенной записи заказа/остановки/курьера или серверной конфигурации, а не из клиентского payload. Внешний user ID/chat ID нельзя передавать в generic enqueue без отдельной проверки.
+
+### 51.2 Producer → recipient mapping
+
+| Producer | Тип сообщения / адресат | Доверенный источник и проверка |
+|---|---|---|
+| `bot/route-service.js` — `buildRoute` | Courier route sheet и индивидуальные assignment messages | `courier.telegram_id` берётся из courier row, переданного защищённым admin route endpoint. Order IDs проверяются сервисом и DB transaction; `createRoute` повторно проверяет active/non-archived courier и активность заказов. `onSent.stopId` — stop, созданный в той же транзакции |
+| `bot/route-service.js` — route transfer | Новый курьер, старый курьер, admin; удаление прежних карточек | Source/target courier и route получены из DB; service проверяет source owner, active target и stop membership в transaction. Старые assignment sends supersede-ятся; delete jobs зависят от исходных dedup keys и разрешают message ID из DB/outbox, а не из body |
+| `bot/cancel-flow.js` | Courier cancel notice, edit клавиатуры, client cancel notice, tracker edit | Функция вызывается внутри транзакции смены статуса; client chat ID — `order.user_id`; courier chat ID — `couriers.telegram_id` через join остановки/маршрута; stop IDs берутся из связанных с trusted order rows |
+| `bot/courier-bot.js` delivery lifecycle | Admin status notices; client enroute/arrived/failed notices; courier route progress | Admin recipient — configured `ADMIN_CHAT_ID`; client recipient — `route_stops.client_chat_id` из server-side route row; courier recipient — Telegram ID текущего active courier. Callback handlers сначала проверяют sender/chat, courier и route ownership; mutators выполняются с expected IDs |
+| `bot/courier-bot.js` courier registration/reactivation | Admin registration/reactivation notice | Адресат — configured `ADMIN_CHAT_ID`; Telegram identity новой заявки — `msg.from.id`; courier row и activation token создаются сервером в одной транзакции с outbox enqueue |
+| `bot/tracker.js` | Client tracker widget и его edit | Начальный widget получает `chatId` из server-side order flow. Последующие edits используют сохранённый widget mapping. Widget rating требует private chat, `from.id = chat.id`, active kind/ref/chat/message mapping, совпадение `orders.user_id` и delivered status; `rateCourierForOrder` повторяет owner check в SQL |
+| `bot/route-sheet.js` | Edit route widget | `loadSheet` требует expectedCourierId и в SQL проверяет route owner + active/non-archived courier; переданные stops исключены. Caller в ETA flow передаёт courier ID из проверенного контекста; cancellation flow берёт courier ID из DB join в той же транзакции |
+| `bot/summary.js` | Admin summary widget/edit | Recipient — configured admin chat; команда /summary проверяет trusted admin sender. Periodic refresh меняет уже существующий summary widget по серверному chat/ref |
+| `bot/courier-bot.js` manual retry | Повтор ранее failed row | `POST /api/admin/outbox/:id/retry` требует `verifyAdmin + settings.manage`; разрешает только status=failed, сохраняет ту же строку/dedup key и не принимает новый recipient/payload. Ответ содержит только id/status, не payload |
+
+### 51.3 Message/widget target resolution
+
+- `editStopMessage` разрешает chat/message ID через `route_stops.courier_chat_id/courier_message_id` по stop ID. Это безопасно только как internal server-side reference; сам outbox helper не проверяет owner/role.
+- `editOutboxMessage` разрешает исходный адресат и message ID по `dedup_key + bot + status='sent'`; caller не передаёт произвольные chat/message IDs. Это используется при отзыве прежнего route sheet после transfer.
+- `editRef` разрешается через `widget_messages(kind, ref)` и требует active widget с сохранённым message ID. Для route sheet целевой route предварительно проходит owner-scoped SQL; для tracker rating отдельно проверяются chat/message binding и order owner.
+- `widgetStore.findByMessage` ограничивает поиск по `kind + chat_id + message_id + active`; неизвестная/устаревшая или чужая карточка не должна пройти rating handler.
+- `onSent.stopId` сохраняет фактический Telegram message ID в связанную stop row после отправки. В проверенных producers stop ID генерируется внутри server-side route transaction.
+- `retryFailed(id)` не переписывает payload, bot или recipient: меняет только failed → pending, сбрасывает attempts/lease/error и сохраняет dedup key.
+
+### 51.4 Retention and delivery semantics
+
+- `notification_outbox` хранит payload, включая текстовые адреса/контакты, пока строка не будет очищена: sent/skipped — 14 дней; failed — 90 дней. HTTP retry endpoint не отдаёт payload; доступ к retry ограничен `settings.manage`.
+- Уникальный `dedup_key` предотвращает дубли строк для одного логического события, но отправка Telegram остаётся at-least-once: если Telegram принял сообщение, а процесс завершился до записи `sent`, возможна повторная отправка после lease.
+- Widget state хранится отдельно в `widget_messages`; deactivate/active state и message binding используются для блокировки устаревших callback. Очистка/retention widget rows проверяется отдельно от outbox retention.
+
+### 51.5 Tests and remaining gaps
+
+Существующие релевантные тесты:
+- `test/outbox.pg.test.js` — lease/конкурентная обработка, retry failed, безопасное разрешение delete target по исходному dedup key, dedup и сохранение message metadata.
+- `test/widgets.pg.test.js` — widget owner/message binding, stale/unknown message ID, rating ownership, enqueue failure rollback и widget fallback.
+- `test/route-transfer.pg.test.js` — отзыв сообщений прежнего курьера, transferred stops исключены из route/widget view, delete dependencies и widget deactivation.
+- `test/route-service.pg.test.js`, `test/order-status-outbox.pg.test.js`, `test/cancel-flow.pg.test.js`, `test/delivery-failed.pg.test.js`, `test/courier-message-handler-security.pg.test.js` — атомарность бизнес-переходов и enqueue в транзакции, recipient source и replay/error handling.
+
+Оставшиеся ограничения:
+1. Generic `enqueue` по-прежнему намеренно не авторизует producer. Нужен отдельный repo-wide AST/call graph sweep, чтобы подтвердить отсутствие динамических/косвенных external entry points и прямых Telegram API sends, которые должны быть в outbox.
+2. `trackerEvent` и `queueRouteSheetEdit` сами по себе не являются публичными authorization boundaries: callers обязаны передавать order/route refs из доверенного lifecycle и expectedCourierId из Telegram-authenticated courier или DB transaction.
+3. Для retry endpoint требуется сверить negative role test (operator/manager/warehouse без `settings.manage`) с конкретным assertion в текущем RBAC suite; наличие middleware само по себе не считается тестовым доказательством.
+4. Retention `widget_messages` и PII retention в failed outbox rows (до 90 дней) следует оценить отдельным privacy/retention review перед запуском магазина.
+5. Полная проверка прямых `bot.sendMessage/editMessage/deleteMessage` callsites ещё не завершена; интерактивные ответы допустимы, но все бизнес-уведомления должны оставаться durable.
+
+- В первом проходе producer/recipient mapping нового подтверждённого cross-user recipient substitution не обнаружено.
+- Глобальный IDOR/BOLA статус остаётся **IN_PROGRESS**. Production code, API, DB schema, permissions и Railway configuration не менялись.
