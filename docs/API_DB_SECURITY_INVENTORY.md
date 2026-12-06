@@ -1235,3 +1235,21 @@ CRM использует текущие server-side auth/session и DB adapter c
 - Review dynamic aliases/wrappers, tests that call adapter methods directly, and direct SQL outside the adapter. Confirm that the dormant `deleteAllOrders` helper remains test-only and decide whether to make it inaccessible to production code.
 - Reconcile this inventory with the existing admin RBAC matrix and the complete direct-SQL inventory before marking P0 complete.
 - DB adapter review status: **STATIC_INVENTORY_COMPLETE + OWNER_SCOPED_SUBSET_REVIEWED + METHOD_BY_METHOD_AUTHORIZATION_REVIEW_IN_PROGRESS**.
+
+
+## 43. 06.12.2026 — Additional direct-SQL modules reviewed
+
+A second code-search pass for `pool.query` / `client.query` identified additional runtime modules beyond the previously catalogued stores and adapter. The following request/data boundaries were inspected:
+
+- `bot/admin-dashboard.js`: route requires `verifyAdmin` + `dashboard.view`; customer names, order totals/revenue and inventory data are independently filtered by `customers.view`, `sales.view`, and `inventory.view/products.view`. `test/admin-dashboard-rbac.pg.test.js` verifies role-based visibility for admin, manager, operator and warehouse.
+- `bot/workspace-calendar.js`: staff list/create/delete require `workspace.manage`; calendar read requires `workspace.view`; delivery scheduling requires `orders.schedule`; manager edit requires `workspace.manage`; self-update requires `workspace.update_self` and SQL predicate `assigned_to = req.admin.userId`, with status-only body. Calendar visibility is scoped to manager, assigned employee, or company-visible non-task items; schedule order list is permission-gated and sales totals are separately masked. `test/workspace-calendar.pg.test.js` covers cross-employee task read/update denial, forbidden field injection/reassignment, non-task self-update denial, delete/create denial, schedule role denial and sales-field masking.
+- `bot/cancel-flow.js`: `queueCancelNotices` is invoked inside the order cancellation transaction with the trusted order row; notification recipients are taken from the linked route courier and `orders.user_id`. `checkStopActive(pool, stopId)` is a read-only status check by stop ID, not an authorization check by itself; its courier callback caller must continue to run route+stop ownership preflight first. Existing `test/courier-guard.pg.test.js` and `test/cancel-flow.pg.test.js` cover cross-route denial, cancellation and race behaviour.
+- `bot/partsapi-protection.js` and `bot/partsapi-cache.js`: shared PostgreSQL rate-limit counters use an HMAC of the client IP, route-pattern scope (not concrete order/customer IDs), fail closed if the limiter is unavailable, and enforce daily PartsAPI budgets. VIN cache keys use HMAC rather than raw VIN; `test/partsapi-protection.pg.test.js` and `test/partsapi-cache-vin-privacy.test.js` cover the relevant protections.
+- `bot/oil-catalog.js` / `bot/oil-routes.js`: public VIN/make/model/car lookups expose catalogue data only and use parameterized IDs/queries. Product-approval admin routes require `verifyAdmin` + `settings.manage`; writes lock and verify the parent product before replacing approvals. No customer/order identity is used by these catalogue queries.
+- `bot/db.js`: direct SQL is schema setup/migrations and one-time feature flags, not request-level resource lookup; treat migration review separately from IDOR endpoint authorization.
+
+### Result
+
+- No confirmed IDOR/BOLA issue found in these additional direct-SQL modules during this pass.
+- The workspace calendar self-update and role visibility rules are backed by PostgreSQL integration tests; no new production-code change was needed.
+- Direct-SQL audit remains a grep/code-search inventory, not a complete AST/data-flow proof. Remaining work: method-by-method review of every DB adapter caller, dynamic aliases/wrappers, and a final reconciliation of all direct SQL callsites with the API/role matrix.
