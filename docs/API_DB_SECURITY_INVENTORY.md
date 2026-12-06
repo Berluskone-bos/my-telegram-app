@@ -1164,3 +1164,31 @@ CRM использует текущие server-side auth/session и DB adapter c
 - No confirmed unauthorized cross-user or cross-courier mutation was found in the callback paths reviewed in this first pass.
 - The admin bot intentionally authorizes by `ADMIN_USER_IDS`; unlike the main bot cancellation callback, it does not require the callback message to be in the sender's private chat. If product policy requires private-chat-only admin actions, that is a separate policy change and must be confirmed before changing it.
 - Callback review status: **FIRST_PASS_REVIEWED + NEGATIVE_TESTS_EXIST + ONE_NEW_RATE_HANDLER_TEST_PENDING_CI**. This does not close Telegram command/message handlers, the complete DB adapter caller map, outbox recipient audit or global IDOR/BOLA P0.
+
+
+## 41. 06.12.2026 — Client and courier command/message/API identity review (first pass)
+
+### Customer Mini App and Telegram bot
+
+- Public bot commands `/start`, `/shop`, `/help`, `/orders` return only generic shop/help/history instructions; they do not query or disclose a user's order/profile data.
+- Web App order messages are accepted only through `bindWebAppOrderIdentity`: private chat, valid positive Telegram sender ID, and `chat.id === from.id`. JSON-supplied `userId`, `userName` and `chat_id` are overridden/ignored. Existing webhook PostgreSQL test checks sender spoofing, group context and outbox recipient binding.
+- Mini App HTTP identity is derived from Telegram-signed `X-Telegram-Init-Data` via `verifyInitData`; request-body IDs are not authority.
+- `/api/profile` GET/PUT scopes profile lookup/update by authenticated Telegram ID; display name is taken from signed Telegram data, while only phone is accepted from the body.
+- `/api/orders/my` and `/api/orders/my/hide` pass authenticated user ID to DB methods. SQL predicates scope both reads and hides by `orders.user_id`; hide affects only that user's delivered/completed/cancelled orders.
+- `/api/loyalty`, `/api/bonuses`, and `/api/referral/check` use the same signed identity. Bonus ledger and turnover queries are scoped by that user ID. Referral check does not accept a phone number from query parameters.
+- `POST /api/order` uses signed initData for owner/name, validates catalog pricing on the server, and looks up `Idempotency-Key` with both authenticated user ID and key.
+
+### Courier commands and free-text/photo handlers
+
+- Courier commands `/start`, `/car`, `/today`, `/route`, `/done`, `/status`, `/help` all require `isPrivateCourierMessage`; route/data commands additionally require an active, non-archived courier and use that courier's Telegram ID for route queries.
+- The shared message handler rejects group or mismatched sender/chat messages before reading or consuming PostgreSQL conversation state. State keys include bot name, chat ID and user ID.
+- Registration and vehicle self-service use the authenticated Telegram sender and owner-bound DB adapter methods. The photo handler requires a private message and active courier, stores only that courier's active route/pending order context, and the message handler revalidates current route ownership before attaching a photo.
+- `/summary` on the admin bot requires the configured `ADMIN_USER_IDS` sender allowlist and invokes the summary service configured with `ADMIN_CHAT_ID`; it does not choose the summary recipient from arbitrary request-body data.
+
+### Existing test evidence
+
+- `test/order-history.pg.test.js`: signed initData required; user A cannot read or hide user B's order; active orders cannot be hidden; no-store and response field minimization checked.
+- `test/loyalty.pg.test.js`: invalid/missing initData rejected; user-specific turnover/discount separation checked.
+- `test/referral-api.pg.test.js`: missing auth rejected; body/query-supplied user identity cannot replace signed Telegram identity for bonus profile; referral self/unknown/phone matching rules covered.
+- `test/main-telegram-handler-security.pg.test.js`: Web App spoofed IDs/names and outbox recipient spoofing rejected; courier message handler tests cover foreign sender and retry-safe state handling.
+- These reviewed routes show no confirmed cross-user access in this first pass. The complete Telegram command/message inventory, all exported DB adapter methods, all admin API paths, outbox recipient producers and direct SQL callsites remain in scope before global sign-off.
