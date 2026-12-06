@@ -1596,18 +1596,68 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 Глобальный IDOR/BOLA статус остаётся **IN_PROGRESS**. Изменён только этот документ; production code, API, DB schema, permissions и Railway configuration не менялись.
 
 
-### 52.5 Policy discrepancy requiring owner decision — operator order detail
+### 52.5 Operator order visibility — reconcile previously approved fields and remaining owner decision
 
-Сверка `bot/admin-order-visibility.js` с `test/admin-api-rbac.pg.test.js` выявила важное отличие между ранее согласованным scheduling scope и фактическим доступом к отдельному endpoint `GET /api/orders/:id`.
+Повторная сверка истории согласований выявила, что предыдущая формулировка этого подраздела была слишком широкой: финансовая видимость оператора уже была отдельно утверждена владельцем в §22A (30.11.2026), а адрес для планирования доставки — в §45 (06.12.2026). Эти решения нельзя повторно представлять как несогласованные.
 
-- Operator detail allowlist сейчас включает `phone`, `address`, `items`, `total`, `payment` и `comment`.
-- Вложенные `items` передаются без удаления line `price`; integration test прямо утверждает, что operator получает item price, order total и payment method без `sales.view`.
-- Operator list allowlist также содержит `phone` и `total`.
-- Warehouse detail, напротив, очищает nested items до `name`, `volume`, `qty`, без line price/internal product ID; warehouse list/detail не включают финансовые суммы.
-- Ранее отдельно согласованный доступ оператора к очереди планирования доставки не включал телефон и оставлял финансовые суммы под отдельным `sales.view`. Это согласование само по себе не подтверждает разрешение раскрывать эти поля через общий order detail/list API.
+**Уже согласовано владельцем:**
+- В `GET /api/orders` и `GET /api/orders/:id` оператор видит сумму заказа, цены отдельных позиций и способ оплаты без `sales.view`. Это ограниченное исключение для обработки заказа, а не доступ к финансовой аналитике.
+- Оператор не получает `user_id`, `user_name` и `payment_status`.
+- Для планирования доставки по `orders.schedule` оператору разрешены имя клиента и адрес, тип/статус оплаты, дата/статус доставки. Телефон в этой очереди исключён; суммы там отдельно защищаются `sales.view`.
 
-**Это не подтверждённый IDOR**: доступ регулируется ролью, но может быть избыточным раскрытием данных / несоответствием принципу минимальных привилегий. Production code не менялся; текущие тесты подтверждают именно существующее поведение.
+**Фактические поля текущих serializers:**
+- `OPERATOR_LIST_FIELDS`: `id`, `order_number`, `phone`, `total`, `status`, `delivery_type`, `created_at`, даты/результаты доставки и `fail_reason`.
+- `OPERATOR_DETAIL_FIELDS`: `id`, `order_number`, `phone`, `address`, `items`, `total`, `payment`, `comment`, статус и даты доставки.
+- Вложенные `items` передаются без дополнительной фильтрации: в них есть `price` и внутренний `productId`.
+- Таким образом, сумма, line prices и payment method уже покрыты §22A; address покрыт согласованной задачей scheduling в §45. Однако телефон в общем order list/detail, свободный комментарий и внутренний `productId` в полном detail payload явно не перечислены в этих решениях.
 
-До решения владельца сохраняем поведение без изменений и не заявляем, что operator order detail scope уже одобрен. Требуется отдельное решение: оставить ли оператору полный detail payload (включая телефон, суммы, цены строк и комментарий) или сузить его до данных, необходимых для обработки и доставки заказа. Аналогично следует отдельно решить, должен ли order list показывать оператору телефон и total.
+**Тестовые доказательства:**
+- `test/admin-order-visibility.test.js` проверяет текущий полный набор полей оператора, включая phone/address/comment и вложенный объект позиции; также проверяет исключение `user_id`, `user_name`, `payment_status`.
+- `test/admin-api-rbac.pg.test.js` проверяет на HTTP detail endpoint сохранение line price, total и payment method, а также отсутствие `payment_status`.
+- Warehouse остаётся отдельно ограничен: nested items содержат только `name`, `volume`, `qty`; line price, productId, total и персональные поля скрыты.
 
-Открытый вопрос влияет на privacy/data minimization и тестовые ожидания; он не должен автоматически менять согласованный scheduling queue scope.
+Это не подтверждённый IDOR: endpoint защищён `verifyAdmin + orders.view`, а ответ фильтруется по роли. Это вопрос минимизации полей и точного объёма ранее одобренной операторской роли.
+
+**Открытое решение владельца (только для дополнительных полей):** оставить оператору телефон в общем списке/карточке, комментарий и внутренний `productId` в деталях заказа или скрыть эти поля? Уже утверждённые total, цены позиций, payment method и scheduling address не ставятся под повторное согласование. До ответа код и текущие тесты не менять.
+
+## 53. Admin HTTP route registration reconciliation — first pass (06.12.2026)
+
+Снимок исходников: `main` commit `6f3c326beee1f35bacc1a606d8a1d7c0392e4065`. Выполнено сопоставление зарегистрированных HTTP handlers в `bot/courier-bot.js`, `bot/bot.js`, `bot/order-stats.js`, `bot/workspace-calendar.js`, `bot/admin-dashboard.js`, `bot/order-history-routes.js`, `bot/loyalty-routes.js`, `bot/referral-routes.js` и `bot/oil-routes.js` с RBAC/ownership tests.
+
+### 53.1 Admin routes and permission gates
+
+- `/api/orders` и `/api/orders/:id`: `verifyAdmin + orders.view`, затем role-based order serializers. Customer list `/api/orders/customers` отдельно требует `customers.view`.
+- Courier/route endpoints: list routes and couriers require `routes.manage`; staff courier management requires `staff.manage`; route transfer/build require `routes.manage`; route optimization currently requires `settings.manage`. Legacy direct route create/assign endpoints return 410.
+- Dispatch: `/api/dispatch/stats` requires `routes.manage` and masks financial fields without `sales.view`; `/api/dispatch/unassigned-orders` requires `settings.manage`.
+- Analytics: `/api/orders/stats`, `/api/orders/kpi`, `/api/analytics/shop` require `sales.view`; broader `/api/analytics` requires `settings.manage`.
+- Products and stock: product reads require `products.view`; stock movements require `inventory.view`; stock mutation requires `inventory.manage`; product create/update/delete and approvals use the relevant `settings.manage` gates; product image upload requires `settings.manage`, while public image retrieval only accepts the constrained product object-key pattern and a short-lived signed URL.
+- Admin system status, audit, staff and courier administration are separately permission-gated; the public health endpoint returns service metadata only.
+
+### 53.2 Workspace custom authorization branch
+
+`PATCH /api/admin/workspace/items/:id` intentionally has no single static `requirePermission` middleware because it supports two distinct scopes:
+- `workspace.manage` users may update normalized workspace fields.
+- Other users must have `workspace.update_self`, send exactly one allowed `status` field, and have a valid `userId`; SQL enforces `id = $2 AND kind = 'task' AND assigned_to = $3`.
+- A non-owner cannot update another employee's task; self-update cannot reassign, edit descriptive fields, or mutate non-task records.
+- `POST /items` and `DELETE /items/:id` require `workspace.manage`; calendar reads require `workspace.view`; staff listing requires `workspace.manage`; delivery scheduling requires `orders.schedule`.
+
+The special branch is not an unguarded endpoint: its internal permission checks and SQL ownership predicate are the authorization boundary.
+
+### 53.3 Customer identity and public routes
+
+- Customer profile, order creation, order history/hide, loyalty, bonuses and referral-check handlers derive the user from validated Telegram initData; request body/query user IDs are not authoritative. Customer DB helpers enforce user scope.
+- Public catalogue and oil lookup endpoints expose catalogue/vehicle-fitment data, not customer/order/courier records; they have rate limits. PartsAPI usage and product-approval management remain admin-gated.
+- Telegram webhooks have separate secret validation, positive update ID validation and durable inbox deduplication; they are not browser admin endpoints.
+
+### 53.4 Tests and remaining coverage gaps
+
+Relevant integration/unit suites include `test/admin-api-rbac.pg.test.js`, `test/admin-permissions.test.js`, `test/workspace-calendar.pg.test.js`, `test/admin-dashboard-rbac.pg.test.js`, `test/admin-order-visibility.test.js`, `test/order-stats.pg.test.js`, `test/order-kpi.pg.test.js`, `test/shop-analytics.pg.test.js`, `test/order-api.pg.test.js`, `test/order-history.pg.test.js`, `test/loyalty.pg.test.js`, `test/referral-api.pg.test.js` and webhook/update-inbox suites.
+
+- The workspace self-update branch has negative tests for a foreign assigned task, a non-task object, extra mutation fields, create/delete attempts and unchanged DB state after denied requests.
+- Dashboard tests verify independent masking of customer names, sales totals and inventory data by permission.
+- Customer API tests exercise authenticated identity and owner-scoped order/history/loyalty/referral access.
+- The RBAC suite exercises existing object IDs for several protected mutations and role-based reads, including order detail, product/stock, courier and route operations.
+
+Remaining gap: this is a manual registration-to-test reconciliation, not yet an automated exhaustive route inventory. Some route groups are covered by shared middleware tests and service-specific tests rather than one test per HTTP method/route. The next pass should enumerate every registered handler and record its exact test assertion, especially read-only routes and handlers with manual in-handler permission checks.
+
+**Result:** no new confirmed IDOR/BOLA was found in this route-registration pass. The workspace self-update endpoint has a deliberate and tested object-owner predicate. Global IDOR/BOLA remains **IN_PROGRESS**. No production code, API contract, DB schema, permissions or Railway configuration changed in this pass.
