@@ -1200,6 +1200,18 @@ CRM использует текущие server-side auth/session и DB adapter c
 
 - Parsed `bot/db-adapter.js`: **80 method declarations** including constructor and internal helpers; **73 public methods**.
 - First-pass direct-call scan across all 57 `bot/*.js` runtime modules found direct runtime callsites for 67 public methods. This is a syntactic inventory only; it is not a substitute for tracing every call path and trust boundary.
+
+- Direct callers grouped by module (first-pass static matches):
+  - `bot/bot.js`: `getCustomerProfile`, `upsertCustomerProfile`, `rateCourierForStop`, `createOrder`, `updateOrderStatus`, `getSettings`, `getBonusBalance`, `resolveReferrer`, `cancelOrderByNumber`, `getLoyalty`, `getDiscountByCode`, `getZoneByCode`, `getOrderByIdempotencyKey`, `getProductById`, `getPublicCatalog`, `seedProductsFromCatalog`.
+  - `bot/courier-bot.js`: courier profile/activation methods; courier and admin route reads; route transfer request/handoff/accept/start/stage/fail/complete/photo mutations; admin order/customer/zone/analytics reads; product and stock management. Exact method set includes `getCouriers`, `updateCourier`, `setCourierActive`, `archiveCourier`, `getCourierByTelegramId`, `requestCourierReactivation`, `approveCourierReactivation`, `activateCourier`, `createCourier`, `getRoutes`, `getRouteById`, `getRouteByIdForCourier`, `recordRouteTransferRequest`, `markRouteHandoffStopReceived`, `confirmRouteHandoff`, `acceptRouteStop`, `startRouteIfAllAccepted`, `getRouteStopAtClient`, `setStopStage`, `failDeliveryStop`, `completeDeliveryStop`, `updateStopPhoto`, `getOrdersPage`, `getOrderCustomers`, `getOrders`, `updateOrderStatus`, `getOrderById`, `getZones`, `getDayStats`, `getAnalytics`, `getAllProducts`, `getStockMovements`, `createProduct`, `updateProduct`.
+  - `bot/courier-date.js`: `getRoutesByDateAndCourier`, `getMoscowToday`.
+  - `bot/order-stats.js`: `getFirstOrderDate`, `getOrderSeries`, `getKpi`, `getMoscowToday`, `getShopAnalytics`, `getOrderTotals`.
+  - `bot/order-history-routes.js`: `getOrdersByUser`, `hideOrdersForUser`.
+  - `bot/loyalty-routes.js`: `getLoyalty`.
+  - `bot/referral-routes.js`: `getSettings`, `getBonusSummary`, `resolveReferrer`.
+  - `bot/route-service.js`: `getRouteByIdForCourier`, `transferRemainingRoute`, `createRoute`, `setStopEta`, `activeRouteNumberForOrder`, `getOrderByNumber`.
+  - `bot/tracker.js`: `rateCourierForOrder`.
+  - `bot/summary.js`: `getDaySummary`.
 - Two additional public methods are internal helper dependencies only: `getLoyaltyTiers` and `getCustomerTurnover`.
 - No direct runtime caller was found for:
   - `deleteAllOrders` — destructive helper, referenced by tests/docs but not by a runtime bot module or registered HTTP route in the scanned code. Treat as dormant/high-risk; do not expose or call it from production paths.
