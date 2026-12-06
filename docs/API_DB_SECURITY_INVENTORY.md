@@ -1482,7 +1482,7 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 - Глобальный IDOR/BOLA статус остаётся **IN_PROGRESS**. Production code, API, DB schema, permissions и Railway configuration не менялись.
 
 
-## 51. Notification outbox and widget producer/recipient audit — first complete pass (06.12.2026)
+## 51. Notification outbox and widget producer/recipient audit — first pass (06.12.2026)
 
 Снимок: `main` commit `9e4502658fcdda492b817d67e15db4d17b04727d`; изменения раздела основаны на статическом просмотре `outbox.js`, `notify-queue.js`, `widget-store.js`, `tracker.js`, `route-sheet.js`, `cancel-flow.js`, `route-service.js`, `summary.js` и producer callsites в `courier-bot.js`.
 
