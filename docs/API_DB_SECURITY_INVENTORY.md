@@ -1,6 +1,6 @@
 # Реестр API и операций с БД — security inventory
 
-> Снимок исходников: ветка `main`, commit `121458ad730fba53fd9f84bc587473ec884deb2d` (2026-12-06; merge PR #373).
+> Снимок исходников: ветка `main`, commit `9e4502658fcdda492b817d67e15db4d17b04727d` (2026-12-06; merge PR #374).
 > Назначение: инвентаризация поверхности атаки перед завершением IDOR/BOLA-аудита.
 > Статус документа: **инвентаризация начата; security verdict по каждому маршруту и DB-операции ещё не вынесен**.
 >
@@ -1417,3 +1417,66 @@ A follow-up repository-wide code-search pass found direct-SQL modules not includ
 - Referral-code account-existence behaviour: **DOCUMENTED DESIGN TRADE-OFF; NO CODE CHANGE**.
 - Catalogue/inventory/analytics methods: **STATIC_REVIEWED** at the named API callers.
 - Complete DB adapter caller reconciliation and generic outbox/widget callsite audit remain **IN_PROGRESS**. Global IDOR/BOLA status remains **IN_PROGRESS**.
+
+
+## 50. DB adapter caller reconciliation — второй проход (06.12.2026)
+
+Снимок: `main` commit `9e4502658fcdda492b817d67e15db4d17b04727d` (после PR #374). Проверены определения DB adapter и найденные production call sites в `bot/bot.js`, `bot/courier-bot.js`, `bot/route-service.js`, `bot/order-history-routes.js`, `bot/referral-routes.js`, `bot/loyalty-routes.js`, `bot/order-stats.js`, `bot/summary.js`, `bot/route-date.js`, `bot/courier-date.js`. Это текстовый caller sweep, не полный AST/data-flow анализ.
+
+### 50.1 Customer-scoped helpers
+
+| Метод | Найденный production caller | Scope / вывод |
+|---|---|---|
+| `getCustomerProfile`, `upsertCustomerProfile` | `bot/bot.js` profile API | ID передаётся из `authenticatedTelegramUser`; profile write allowlist ограничен именем/телефоном, адресные поля в профиле очищены |
+| `getOrdersByUser`, `hideOrdersForUser` | `bot/order-history-routes.js` | Обе операции получают ID из подписанного Telegram initData; SQL истории и сокрытия включает `user_id`; скрывать можно только завершённые заказы, список ограничен 100 номерами |
+| `getBonusBalance`, `getBonusSummary` | `bot/bot.js`, `bot/referral-routes.js` | Баланс/история фильтруются по authenticated user ID; начисление/отмена бонусов привязаны к trusted order row и транзакциям |
+| `getCustomerTurnover`, `getLoyalty` | `bot/bot.js`, `bot/loyalty-routes.js` | Telegram ID приходит из проверенного контекста; turnover SQL ограничен `orders.user_id` и доставленными/завершёнными статусами |
+| `getOrderByIdempotencyKey` | `bot/bot.js` `POST /api/order` | SQL ищет одновременно `user_id` и idempotency key; user ID берётся из результата проверки initData, а не из клиентского body |
+| `resolveReferrer` | `bot/referral-routes.js`, серверная валидация заказа в `bot/bot.js` | В публичной проверке кодируется/проверяется только candidate ID; произвольный phone query игнорируется. Предсказуемый REF-ID оставляет документированный account-existence trade-off (раздел 49), не является выдачей чужой записи |
+
+### 50.2 Courier and route helpers
+
+| Метод / группа | Найденные callers | Проверка |
+|---|---|---|
+| `getCourierByTelegramId` | Courier message/callback handlers, route cards, registration/re-activation flow | Метод намеренно возвращает также неактивные/архивные записи: это нужно для /start и reactivation. Для доступа к маршруту используются active/archive guard и `getRouteByIdForCourier`; mutators handoff/delivery повторно проверяют expectedCourierId и active courier в SQL. Старые/неактивные записи не должны считаться авторизованным субъектом только потому, что lookup вернул строку |
+| `getRouteByIdForCourier` | `bot/courier-bot.js`, `bot/route-service.js` | Courier-facing reads привязаны в SQL к route ID, courier ID, active courier и `archived_at IS NULL`; transferred stops исключены из courier view |
+| `getRouteById` | Три production callsites в `bot/courier-bot.js`: после успешного handoff confirmation; admin route transfer; admin route optimization | Handoff read выполняется после `confirmRouteHandoff` с expectedCourierId. Оба HTTP admin действия требуют `verifyAdmin + routes.manage`. Метод остаётся широким helper без собственного owner predicate; новые callers требуют отдельного review |
+| `getCouriers` | `/api/couriers`, `/api/admin/couriers`, admin route build/transfer и внутренний notification fallback | `/api/couriers`: `routes.manage` + `filterCouriersForRole`; `/api/admin/couriers`: `staff.manage` + явная проекция без Telegram ID, activation token и внутренних полей. Route transfer предварительно проверяет active/non-archived. Route build предварительно проверяет active; главное — `createRoute` повторно блокирует строку курьера и требует одновременно `is_active=true` и `archived_at IS NULL` в той же транзакции |
+| `createRoute`, `transferRemainingRoute` | `bot/route-service.js`, защищённые admin route endpoints | DB transaction повторно проверяет courier/route/order/stop ownership; клиентский payload не может самостоятельно назначить recipient или обойти active/archive check |
+| `acceptRouteStop`, `startRouteIfAllAccepted`, `setStopStage`, `failDeliveryStop`, `completeDeliveryStop`, `updateStopPhoto`, `setStopEta`, handoff mutators | Courier callbacks, text/photo continuation, route service | Scope передаётся из Telegram sender → courier record → owned route; mutators повторно проверяют route/courier/stop в SQL и используют ожидаемые IDs. Существующие PostgreSQL tests покрывают cross-route stop, бывшего курьера после transfer, stale photo/ETA и основные delivery transitions |
+
+### 50.3 Orders, products, inventory and analytics
+
+| Метод / группа | Найденный caller / gate | Вывод |
+|---|---|---|
+| `getOrdersPage` | `GET /api/orders`: `verifyAdmin + orders.view` | Результат проходит через `filterOrderListItem(role)`; это role-based visibility, не customer-owner lookup |
+| `getOrderCustomers` | `GET /api/orders/customers`: `verifyAdmin + customers.view` | Отдельный endpoint для клиентского списка |
+| `getOrders` | `GET /api/dispatch/unassigned-orders`: `verifyAdmin + settings.manage` | Полный SELECT используется только в admin dispatch feed; прежнее ограничение только `routes.manage` уже исправлено |
+| `getOrderById` | Admin cancel callback после trusted-admin gate; `GET /api/orders/:id` под `orders.view` | HTTP detail проходит через `filterOrderDetails(role)`; callback не является клиентским endpoint |
+| `getOrderByNumber` | `bot/route-service.js` | Это legacy alias `getOrderById` по внутреннему PK, а не поиск по `order_number`; caller получает order IDs из защищённого route-build flow |
+| `getOrderByOrderNumber` | Прямой production caller в текущем sweep не найден | Не путать с alias `getOrderByNumber`; публичный endpoint на методе не найден |
+| `getProductById` | Только server-side `validateOrder` в `bot/bot.js` | Читает активный товар для расчёта цены/имени/объёма; клиентская цена игнорируется, raw DB row не возвращается в API |
+| `getPublicCatalog` | Публичный `GET /api/catalog` | Явный SELECT allowlist; внутренние поля не входят в публичную проекцию, остаток огрублён до in-stock / band |
+| `getAllProducts` | `GET /api/products`: `products.view` | Широкая DB выборка проходит через `filterProductsForRole(role)` |
+| `getStockMovements` | `GET /api/products/:id/stock-movements`: `inventory.view` | Чтение ограничено permission; ID и limit валидируются |
+| `createProduct`, `updateProduct` | Admin product/stock endpoints | Записи требуют соответствующие product/settings/inventory permissions, payload validation и allowlist; stock write использует expected-stock compare-and-set |
+| `getDayStats` | `GET /api/dispatch/stats`: `routes.manage` | Операционные роли видят ход доставки; денежные поля обнуляются/маскируются без `sales.view` |
+| `getAnalytics` | `GET /api/analytics`: `settings.manage` | Полный агрегат доступен только роли с этой административной permission |
+| `getKpi`, `getOrderSeries`, `getOrderTotals`, `getShopAnalytics` | `bot/order-stats.js` | Маршруты аналитики используют `sales.view`; даты/периоды проходят отдельную валидацию |
+| `getDaySummary` | `bot/summary.js` | Внутренний admin summary flow; адресат сообщения задаётся конфигурацией admin chat, а не пользовательским параметром |
+
+### 50.4 Helpers without a direct production caller in this sweep
+
+- `getProducts()` — прямой runtime caller не найден; публичный каталог использует `getPublicCatalog`, admin catalogue — `getAllProducts`.
+- `getOrderByOrderNumber()` — прямой runtime caller не найден; фактический lookup по внутреннему ID выполняется через `getOrderById` / legacy alias `getOrderByNumber`.
+- `deleteAllOrders()` — прямой runtime caller не найден; destructive helper остаётся в singleton DB adapter. Удаление всех заказов/маршрутов/остановок не должно становиться доступным через API или Telegram handler. В текущем sweep production route не найден; тест API подтверждает 404 для массового DELETE.
+- Отсутствие прямого совпадения в текстовом поиске не доказывает отсутствие динамического вызова, alias, wrapper или косвенного импорта. Для этих трёх методов требуется reconciliation с AST/графом импортов; `deleteAllOrders` остаётся отдельным high-risk GAP.
+
+### 50.5 Итог второго прохода
+
+- Для перечисленных customer-facing методов подтверждён user ID из подписанного Telegram initData и SQL owner predicate.
+- Для courier-facing маршрутов подтверждён многоуровневый sender → courier → route → stop scope; delivery/handoff writes повторяют проверки на уровне транзакции.
+- Для широких admin helpers найденные HTTP callers имеют middleware/permission gates; поля списков/деталей фильтруются по роли там, где это предусмотрено матрицей.
+- В этом проходе **нового подтверждённого IDOR/BOLA не выявлено**. Это вывод только по перечисленным callers и текущим снимкам кода, не общий security certification.
+- Открыто: AST/data-flow reconciliation всех DB adapter methods, динамических aliases/wrappers и test-only callers; полный producer/caller inventory outbox/widgets; дополнительные negative tests на каждый permission boundary; решение об изоляции/удалении `deleteAllOrders`.
+- Глобальный IDOR/BOLA статус остаётся **IN_PROGRESS**. Production code, API, DB schema, permissions и Railway configuration не менялись.
