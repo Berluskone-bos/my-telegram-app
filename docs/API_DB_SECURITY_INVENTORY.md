@@ -1307,3 +1307,14 @@ Reviewed the recipient construction and message-edit paths in `bot/courier-bot.j
 - Reviewed DB adapter families above: **STATIC_REVIEWED**; the complete 67-method caller matrix is still **IN_PROGRESS**.
 - Outbox recipient binding: **FIRST_PASS_STATIC_REVIEWED**; not globally closed.
 - Global IDOR/BOLA audit: **IN_PROGRESS**. No overall security sign-off is granted by this entry.
+
+
+## 46. 06.12.2026 — New-order notification recipient trace
+
+- `POST /api/order` validates Telegram-signed `X-Telegram-Init-Data`; `userId` and `userName` are then overwritten from the verified Telegram user before the order is persisted.
+- The Web App Telegram-message path uses `bindWebAppOrderIdentity` to bind identity to a private message sender; JSON-provided `userId`, `userName` and `chat_id` are not authoritative.
+- `saveOrderToDb` is the only reviewed construction path for `buildNotifications`: its callback closes over the server-authenticated order object. `buildOrderNotifications` addresses the client using `order.userId`, while the admin notification uses configured `ADMIN_CHAT_ID`. The user-controlled Web App JSON does not select either recipient.
+- `db-adapter._createOrderOnce` invokes the callback inside the order transaction. The adapter's callback parameter is an internal code trust boundary, not a request field; keep it supplied only by trusted server modules. The generic outbox `enqueue` itself does not authenticate recipients and must never be exposed as a client-facing API.
+- `test/main-telegram-handler-security.pg.test.js` verifies that spoofed Web App `userId` / `chat_id` do not redirect the client notification and that the admin notification remains bound to `ADMIN_CHAT_ID`.
+- `test/outbox.pg.test.js` covers outbox deduplication, dependency ordering, delivery retries, route-sheet deletion target resolution from the original sent row, and widget deactivation during route-message revocation.
+- Result: no confirmed recipient substitution found in the reviewed new-order path. Remaining outbox producer inventory and broader DB caller reconciliation are still open; this is not global sign-off.
