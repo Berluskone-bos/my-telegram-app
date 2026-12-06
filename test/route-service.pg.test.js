@@ -188,12 +188,18 @@ test('маршрут из 4 заказов: порядок по времени �
     for (const o of [oA, oB, oC, oD]) assert.equal((await pool.query('SELECT status FROM orders WHERE id = $1', [o.id])).rows[0].status, 'READY_FOR_SHIPMENT');
     assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM notification_outbox WHERE dedup_key = $1', [startRollbackKey])).rows[0].n, 0);
     const startKey = 'route-start-ok:' + out.route.id;
+    const enqueueStartNotice = async ({ client }) => enqueue(client, {
+        bot: 'admin', dedupKey: startKey, payload: { chat_id: '1', text: 'Старт' }
+    });
     const starts = await Promise.all([
         db.startRouteIfAllAccepted(out.route.id, {
             expectedCourierId: courier.id,
-            afterStart: async ({ client }) => enqueue(client, { bot: 'admin', dedupKey: startKey, payload: { chat_id: '1', text: 'Старт' } })
+            afterStart: enqueueStartNotice
         }),
-        db.startRouteIfAllAccepted(out.route.id, { expectedCourierId: courier.id })
+        db.startRouteIfAllAccepted(out.route.id, {
+            expectedCourierId: courier.id,
+            afterStart: enqueueStartNotice
+        })
     ]);
     assert.deepEqual(starts.map(x => x.status).sort(), ['already', 'started'], 'конкурентный старт фиксируется один раз');
     assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM notification_outbox WHERE dedup_key = $1', [startKey])).rows[0].n, 1);
