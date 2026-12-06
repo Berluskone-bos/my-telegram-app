@@ -104,7 +104,7 @@ test('courier message handlers: чужой sender не потребляет ре
     }
     const mskDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(new Date());
     const photoRoute = await dbAdapter.createRoute({
-        route_number: 'RL-PHOTO-' + String(ownerId).slice(-8), route_date: mskDate,
+        route_number: 'PH-' + String(ownerId).slice(-8), route_date: mskDate,
         courier_id: registered.id, status: 'assigned', total_orders: 1, enforceReadyOrders: true,
         stops: [{
             order_id: String(photoOrder.id), order_number: photoOrder.order_number,
@@ -133,6 +133,7 @@ test('courier message handlers: чужой sender не потребляет ре
     // Временная ошибка БД не должна терять состояние photo_order: повтор того же сообщения завершает привязку.
     let failPhotoOnce = true;
     const originalUpdateStopPhoto = dbAdapter.updateStopPhoto;
+    t.after(() => { dbAdapter.updateStopPhoto = originalUpdateStopPhoto; });
     dbAdapter.updateStopPhoto = async (...args) => {
         if (failPhotoOnce) {
             failPhotoOnce = false;
