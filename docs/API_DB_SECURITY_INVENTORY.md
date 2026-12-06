@@ -1253,3 +1253,17 @@ A second code-search pass for `pool.query` / `client.query` identified additiona
 - No confirmed IDOR/BOLA issue found in these additional direct-SQL modules during this pass.
 - The workspace calendar self-update and role visibility rules are backed by PostgreSQL integration tests; no new production-code change was needed.
 - Direct-SQL audit remains a grep/code-search inventory, not a complete AST/data-flow proof. Remaining work: method-by-method review of every DB adapter caller, dynamic aliases/wrappers, and a final reconciliation of all direct SQL callsites with the API/role matrix.
+
+
+## 44. 06.12.2026 — Admin role matrix revalidation
+
+Re-read `bot/admin-permissions.js` and the permission integration tests while tracing the admin DB adapter callers:
+
+- `admin`: wildcard permission set.
+- `manager`: dashboard, orders view/process, customers, sales, workspace view/manage/self-update, delivery scheduling; no staff or inventory management.
+- `operator`: dashboard, orders view/process, route management, workspace view/self-update, delivery scheduling; no customer database, sales, inventory, staff or settings access.
+- `warehouse`: dashboard, orders view/fulfill, product/inventory view/manage, workspace view/self-update; no order processing, customer database, sales or staff management.
+- Unknown roles/permissions fail closed. `requireOrderStatusPermission` rejects courier-only delivery statuses for every admin role; READY statuses require `orders.fulfill`, other allowed processing statuses require `orders.process`.
+- `test/admin-permissions.test.js`, `test/admin-dashboard-rbac.pg.test.js`, and `test/workspace-calendar.pg.test.js` cover role gates, data masking and self-update ownership.
+
+No privilege escalation was confirmed in the reviewed role matrix. Keep role-specific response filters on broad DB adapter methods; middleware authorization alone does not justify returning every field to every role.
