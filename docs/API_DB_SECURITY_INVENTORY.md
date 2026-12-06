@@ -1268,3 +1268,42 @@ Re-read `bot/admin-permissions.js` and the permission integration tests while tr
 - `test/admin-permissions.test.js`, `test/admin-dashboard-rbac.pg.test.js`, and `test/workspace-calendar.pg.test.js` cover role gates, data masking and self-update ownership.
 
 No privilege escalation was confirmed in the reviewed role matrix. Keep role-specific response filters on broad DB adapter methods; middleware authorization alone does not justify returning every field to every role.
+
+
+## 45. 06.12.2026 — Continued DB adapter trace, outbox recipient binding (first pass), and approved scheduling policy
+
+### Approved scheduling data scope
+
+- Product owner explicitly confirmed that the operator's existing `orders.schedule` access remains unchanged.
+- The unassigned-order scheduling queue may continue to expose the limited fields needed to arrange delivery: customer name, delivery address, payment type/status, and delivery status/date.
+- Phone number remains excluded. Financial totals remain separately permission-gated by `sales.view`. This is a purpose-limited scheduling capability, not general `customers.view` access.
+- No permission or response-filter code was changed for this decision.
+
+### DB adapter ownership trace — additional method families
+
+- Courier self-service profile mutation `updateCourier(courierId, updates, expectedTelegramId)` uses an allowlist of `vehicle_type` / `license_plate` and SQL predicates for both courier row ID and Telegram ID, plus active/non-archived state.
+- Courier route reads distinguish broad admin methods (`getRoutes`, `getRouteById`) from courier-scoped methods (`getRouteByIdForCourier`, `getRoutesByDateAndCourier`). Courier-scoped SQL binds route and courier IDs and requires an active, non-archived courier.
+- Route handoff, stop acceptance, route start, stage changes, failure, completion, ETA and photo updates bind the expected route/courier context in SQL or within the same transaction. Stop mutations lock route/stop rows and re-check current ownership and courier activity before committing.
+- Customer history, hide, bonus, turnover, loyalty and idempotency lookups remain user-scoped in SQL. Broad order/customer/product/stock methods return administrative datasets and therefore depend on the verified admin middleware, permission gate and role-specific response filters at their callers.
+- `getOrderByNumber` remains a legacy alias to primary-key lookup; `getOrderByOrderNumber` is the actual public order-number lookup. Do not interchange them.
+- `deleteAllOrders` remains a destructive, dormant adapter method with no runtime caller found in the prior static scan. It is not exposed by a registered HTTP route in the reviewed route inventory. Treat it as high-risk dormant code; do not call it from production paths. A separate decision is still needed on removing it or restricting it to test-only use.
+- This is a continued manual trace, not yet a complete method-by-method sign-off for all 67 runtime-called public methods. Dynamic aliases, wrappers and external callers remain in scope.
+
+### Outbox recipient binding — first pass
+
+Reviewed the recipient construction and message-edit paths in `bot/courier-bot.js`, `bot/route-service.js`, `bot/cancel-flow.js`, `bot/tracker.js`, `bot/route-sheet.js`, `bot/summary.js`, and `bot/outbox.js`.
+
+- Admin notifications resolve to the configured `ADMIN_CHAT_ID`; admin action buttons separately validate the Telegram sender against `ADMIN_USER_IDS`.
+- Client notifications in the reviewed delivery/status/cancellation paths use `orders.user_id` or `route_stops.client_chat_id` copied from the server-side order record, not a request-supplied recipient.
+- Courier route notifications use the Telegram ID from the selected courier record. Route creation and transfer obtain order/route/courier records server-side; route transfer validates source ownership, target courier activity and active-route state before queuing notifications.
+- Cancellation notices derive recipients from the linked route courier and trusted order row inside the order-status transaction.
+- Tracker widget edits resolve the existing widget by its server-side kind/reference and bind the Telegram chat/message from the stored widget record. Tracker rating additionally checks sender/chat equality, widget-to-message binding, order ownership and delivered status before the owner-scoped rating method.
+- Route-stop message deletion/editing resolves the stored courier chat/message IDs from `route_stops`. The transfer path supersedes pending assignment messages and queues dependent deletion jobs, so an in-flight send is allowed to finish before its old message is revoked.
+- No confirmed cross-user recipient substitution was found in these reviewed producer paths. The review is a first pass: all remaining outbox producers, generic `enqueue` callers, and notification state transitions still require a complete caller inventory and negative tests before global sign-off.
+
+### Status
+
+- Approved `orders.schedule` data scope: **CONFIRMED — NO CODE CHANGE**.
+- Reviewed DB adapter families above: **STATIC_REVIEWED**; the complete 67-method caller matrix is still **IN_PROGRESS**.
+- Outbox recipient binding: **FIRST_PASS_STATIC_REVIEWED**; not globally closed.
+- Global IDOR/BOLA audit: **IN_PROGRESS**. No overall security sign-off is granted by this entry.
