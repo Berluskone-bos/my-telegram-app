@@ -1172,7 +1172,7 @@ class DBAdapter {
                     dedupKey: `stop-delivered:${id}`,
                     payload: {
                         chat_id: String(stop.client_chat_id),
-                        text: `Заказ ${orderNumber}\\n\\nСтатус: Доставлен\\n\\nСпасибо за покупку!`
+                        text: `Заказ ${orderNumber}\n\nСтатус: Доставлен\n\nСпасибо за покупку!`
                     }
                 });
             }
