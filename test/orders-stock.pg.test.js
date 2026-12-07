@@ -143,6 +143,17 @@ test('склад: отмена и удаление заказов возвращ
         [`stop-delivered:${stopId}`]
     )).rows[0].n;
     assert.equal(noticeCount, 1, 'клиентское уведомление поставлено в outbox ровно один раз');
+    const deliveryNotice = (await pool.query(
+        'SELECT payload FROM notification_outbox WHERE dedup_key = $1',
+        [`stop-delivered:${stopId}`]
+    )).rows[0];
+    assert.ok(deliveryNotice, 'клиентское уведомление существует в outbox');
+    assert.equal(
+        deliveryNotice.payload.text,
+        `Заказ ${deliveredOrder.order_number}\n\nСтатус: Доставлен\n\nСпасибо за покупку!`,
+        'уведомление содержит настоящие переносы строк, а не буквальные символы \\n'
+    );
+    assert.doesNotMatch(deliveryNotice.payload.text, /\\n/, 'в тексте не должно быть буквальных \\n');
     await pool.query('DELETE FROM notification_outbox WHERE dedup_key = $1', [`stop-delivered:${stopId}`]);
 
     await pool.query('DELETE FROM route_stops WHERE route_id = $1', [routeId]);
